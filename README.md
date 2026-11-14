@@ -107,16 +107,6 @@ Hono 应用（Node / Cloudflare Worker）
 目标网站
 ```
 
-### 使用方式
-
-在浏览器地址栏直接打开按上面的格式拼好的 URL 即可，例如把 `https://example.com/path` 改成：
-
-```text
-https://proxy.example.com/your-password/https/example.com/path
-```
-
-需要注意，内置首页只是静态导航页：其中的站点链接和搜索框都会直接打开目标站点，不会自动经过代理。要通过代理访问目标站点，请使用上述 URL 形式。进入代理后的页面后，页面内的跳转、表单请求和脚本发起的大部分请求会由服务端改写和客户端脚本接管。
-
 ### 请求处理流程
 
 1. **返回客户端脚本**：任何以 `siteproxy-response-injected.js` 结尾的请求都直接返回内嵌的客户端脚本，不再当作目标 URL 处理。
