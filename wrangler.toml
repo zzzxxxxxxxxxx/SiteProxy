@@ -5,6 +5,7 @@ name = "siteproxy"
 main = "worker.js"
 compatibility_date = "2025-07-23"
 compatibility_flags = ["nodejs_compat"]
+keep_vars = true
 
 [vars]
 proxy_url = "https://proxy.example.com"
