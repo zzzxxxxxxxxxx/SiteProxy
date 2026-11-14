@@ -137,6 +137,17 @@ async function decodeOversizedHeaders(response) {
         headers: headers
     });
 }
+function stripCspHeaders(response) {
+    const headers = new Headers(response.headers);
+    headers.delete("content-security-policy");
+    headers.delete("content-security-policy-report-only");
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headers
+    });
+}
+
 self.addEventListener("fetch", (event) => {
     event.respondWith(
         (async () => {
@@ -229,16 +240,16 @@ self.addEventListener("fetch", (event) => {
                     requestInit.body = bodyBuffer;
                 }
                 const requestWithBody = new Request(targetUrl, requestInit);
-                return fetch(requestWithBody).then(decodeOversizedHeaders);
+                return fetch(requestWithBody).then(decodeOversizedHeaders).then(stripCspHeaders);
             } else {
                 const requestNoBody = new Request(targetUrl, requestInit);
                 return fetch(requestNoBody).then((bodyParam1) => {
                     if (bodyParam1.status === 404) {
-                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(
-                            decodeOversizedHeaders
-                        );
+                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000))
+                            .then(decodeOversizedHeaders)
+                            .then(stripCspHeaders);
                     }
-                    return decodeOversizedHeaders(bodyParam1);
+                    return decodeOversizedHeaders(bodyParam1).then(stripCspHeaders);
                 });
             }
         })()
