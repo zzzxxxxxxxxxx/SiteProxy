@@ -137,27 +137,6 @@ async function decodeOversizedHeaders(response) {
         headers: headers
     });
 }
-async function stripCspFromHtml(response) {
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    const headers = new Headers(response.headers);
-    const hasCsp =
-        headers.has("content-security-policy") || headers.has("content-security-policy-report-only");
-    if (!hasCsp || contentType.indexOf("text/html") === -1) {
-        return response;
-    }
-    const body = await response.arrayBuffer();
-    headers.delete("content-security-policy");
-    headers.delete("content-security-policy-report-only");
-    headers.delete("content-encoding");
-    headers.delete("transfer-encoding");
-    headers.set("content-length", String(body.byteLength));
-    return new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: headers
-    });
-}
-
 self.addEventListener("fetch", (event) => {
     event.respondWith(
         (async () => {
@@ -226,19 +205,12 @@ self.addEventListener("fetch", (event) => {
                     }
                 }
             }
-            const rewrittenTargetOrigin = new URL(targetUrl).origin;
-            let requestMode =
-                rewrittenTargetOrigin === self.location.origin ? "same-origin" : event.request.mode;
-            if (requestMode === "navigate") {
-                requestMode = "same-origin";
-            }
             const requestInit = {
                 method: event.request.method,
                 headers: headers,
-                mode: requestMode,
-                credentials: event.request.credentials,
-                redirect: event.request.redirect,
-                cache: event.request.cache
+                mode: "cors",
+                credentials: "include",
+                redirect: event.request.redirect
             };
             if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {
                 const clonedRequest = event.request.clone();
@@ -257,16 +229,16 @@ self.addEventListener("fetch", (event) => {
                     requestInit.body = bodyBuffer;
                 }
                 const requestWithBody = new Request(targetUrl, requestInit);
-                return fetch(requestWithBody).then(decodeOversizedHeaders).then(stripCspFromHtml);
+                return fetch(requestWithBody).then(decodeOversizedHeaders);
             } else {
                 const requestNoBody = new Request(targetUrl, requestInit);
                 return fetch(requestNoBody).then((bodyParam1) => {
                     if (bodyParam1.status === 404) {
-                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000))
-                            .then(decodeOversizedHeaders)
-                            .then(stripCspFromHtml);
+                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(
+                            decodeOversizedHeaders
+                        );
                     }
-                    return decodeOversizedHeaders(bodyParam1).then(stripCspFromHtml);
+                    return decodeOversizedHeaders(bodyParam1);
                 });
             }
         })()
