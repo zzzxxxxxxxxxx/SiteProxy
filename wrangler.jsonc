@@ -5,6 +5,9 @@
     "compatibility_date": "2025-07-23",
     "compatibility_flags": ["nodejs_compat"],
     "keep_vars": true,
+    "observability": {
+        "enabled": false
+    },
     "vars": {
         "proxy_url": "https://proxy.example.com",
         "token_prefix": "/your-password/"
