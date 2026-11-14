@@ -37,20 +37,8 @@ loadConfig((config) => {
     //    and injects its own client, so the target policy is not meaningful here.
     honoApp.use("*", async (context, next) => {
         await next();
-        const response = context.res;
-        const headers = new Headers(response.headers);
-        const hasCsp =
-            headers.has("Content-Security-Policy") || headers.has("Content-Security-Policy-Report-Only");
-        if (!hasCsp) {
-            return;
-        }
-        headers.delete("Content-Security-Policy");
-        headers.delete("Content-Security-Policy-Report-Only");
-        context.res = new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: headers
-        });
+        context.res.headers.delete("Content-Security-Policy");
+        context.res.headers.delete("Content-Security-Policy-Report-Only");
     });
 
     // 3. Proxy pipeline: token-scoped homepage/service worker, target
