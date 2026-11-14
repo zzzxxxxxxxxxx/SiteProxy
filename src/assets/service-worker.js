@@ -137,26 +137,6 @@ async function decodeOversizedHeaders(response) {
         headers: headers
     });
 }
-function stripCspHeaders(response) {
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    const headers = new Headers(response.headers);
-    const hasCsp =
-        headers.has("content-security-policy") || headers.has("content-security-policy-report-only");
-    if (!hasCsp || contentType.indexOf("text/html") === -1) {
-        return response;
-    }
-    headers.delete("content-security-policy");
-    headers.delete("content-security-policy-report-only");
-    headers.delete("content-length");
-    headers.delete("content-encoding");
-    headers.delete("transfer-encoding");
-    return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: headers
-    });
-}
-
 self.addEventListener("fetch", (event) => {
     event.respondWith(
         (async () => {
@@ -249,16 +229,16 @@ self.addEventListener("fetch", (event) => {
                     requestInit.body = bodyBuffer;
                 }
                 const requestWithBody = new Request(targetUrl, requestInit);
-                return fetch(requestWithBody).then(decodeOversizedHeaders).then(stripCspHeaders);
+                return fetch(requestWithBody).then(decodeOversizedHeaders);
             } else {
                 const requestNoBody = new Request(targetUrl, requestInit);
                 return fetch(requestNoBody).then((bodyParam1) => {
                     if (bodyParam1.status === 404) {
-                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000))
-                            .then(decodeOversizedHeaders)
-                            .then(stripCspHeaders);
+                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(
+                            decodeOversizedHeaders
+                        );
                     }
-                    return decodeOversizedHeaders(bodyParam1).then(stripCspHeaders);
+                    return decodeOversizedHeaders(bodyParam1);
                 });
             }
         })()

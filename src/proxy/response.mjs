@@ -375,9 +375,6 @@ async function rewriteResponseBody(
     let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
     let proxyRealProtocol = req.proxy_real_protocol;
     let proxyRealHost = req.proxy_real_host;
-    // GitHub modules and assets must stay on github.githubassets.com; rewriting
-    // them through the proxy breaks module/CORS loading and triggers /500.
-    let skipHtmlUrlRewrite = proxyRealHost === "github.com" || proxyRealHost.endsWith(".github.com");
     let tokenPathPrefix = activeConfig.token_prefix;
     if (!tokenPathPrefix.endsWith("/")) {
         tokenPathPrefix += "/";
@@ -473,7 +470,7 @@ async function rewriteResponseBody(
                 proxy_real_protocol: proxyRealProtocol,
                 proxy_url_prefix: proxyUrlPrefix,
                 token_prefix: activeConfig.token_prefix,
-                skipUrlRewrite: isJavaScript || (isHtml && skipHtmlUrlRewrite),
+                skipUrlRewrite: isJavaScript,
                 skipIdentifierRewrite: isCss
             });
             if (isJavaScript) {
