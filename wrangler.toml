@@ -1,0 +1,17 @@
+# Cloudflare Workers configuration.
+# Replace the name, proxy_url, and token_prefix before deploying.
+
+name = "test4"
+main = "build/worker.js"
+compatibility_date = "2025-07-23"
+compatibility_flags = ["nodejs_compat"]
+
+[build]
+command = "npm run build"
+
+[observability]
+enabled = true
+
+[vars]
+proxy_url = "https://test4.netptop.workers.dev"
+token_prefix = "/xxx/"

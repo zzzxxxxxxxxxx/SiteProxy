@@ -1,6 +1,5 @@
 {
   "name": "siteproxy",
-  "bin": "index.js",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -10,8 +9,7 @@
     "format": "prettier --write \"src/**/*.mjs\" \"scripts/*.mjs\" src/assets/client.js src/assets/service-worker.js",
     "format:check": "prettier --check \"src/**/*.mjs\" \"scripts/*.mjs\" src/assets/client.js src/assets/service-worker.js",
     "wrangler-login": "wrangler login",
-    "deploy-cf-worker": "echo 'Deploy to Cloudflare with: wrangler deploy --config wrangler.worker.jsonc' && wrangler deploy --config wrangler.worker.jsonc",
-    "deploy-cf-page": "echo 'Deploy to Cloudflare with: wrangler pages deploy' && wrangler pages deploy --branch=main"
+    "deploy-cf-worker": "wrangler deploy"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",

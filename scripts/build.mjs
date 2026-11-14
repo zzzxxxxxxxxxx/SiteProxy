@@ -1,11 +1,11 @@
 /**
  * Build the deployable bundles from src/.
  *
- * - bundle.mjs is the Node entry (Docker / local).
- * - build/worker.js and build/cf_page/_worker.js are Worker/Pages entries.
+ * - bundle.mjs is the local Node entry.
+ * - build/worker.js is the Cloudflare Workers entry.
  *
- * Text assets (client, service worker, homepage) are loaded with esbuild's
- * "text" loader, so the source tree keeps them as ordinary files.
+ * Text assets (client, service worker, homepage) are loaded through the
+ * text-asset plugin, so the source tree keeps them as ordinary files.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -70,6 +70,4 @@ await build({
     external: workerExternals
 });
 
-fs.copyFileSync("build/worker.js", "build/cf_page/_worker.js");
-fs.rmSync("build/cf_page/src", { recursive: true, force: true });
 console.log("build complete");
