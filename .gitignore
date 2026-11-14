@@ -9,5 +9,4 @@ yarn.lock
 .umirc.local.js
 .now
 
-/bundle.mjs
 /build/
