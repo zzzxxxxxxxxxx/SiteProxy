@@ -1,6 +1,6 @@
 # SiteProxy
 
-SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访问者打开形如 `{proxy_url}{token_prefix}{protocol}/{host}/{path}` 的地址后，代理会在服务端取回目标网站的内容，改写其中的链接并注入浏览器端脚本，让页面继续留在代理域名下。项目同时支持 **Node.js 自托管** 和 **Cloudflare Workers** 两种运行方式。
+SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访问者打开形如 `{proxy_url}{token_prefix}{protocol}/{host}/{path}` 的地址后，代理会在服务端取回目标网站的内容，改写其中的链接并注入浏览器端脚本，让页面继续留在代理域名下。项目同时支持 **Cloudflare Workers** 和 **Node.js 自托管** 两种运行方式。
 
 本仓库基于 [netptop/siteproxy](https://github.com/netptop/siteproxy) 2.7.11 重构：
 
