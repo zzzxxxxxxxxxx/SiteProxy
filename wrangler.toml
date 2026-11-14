@@ -2,7 +2,7 @@
 # Replace the name, proxy_url, and token_prefix before deploying.
 
 name = "test4"
-main = "build/worker.js"
+main = "worker.js"
 compatibility_date = "2025-07-23"
 compatibility_flags = ["nodejs_compat"]
 

@@ -1,8 +1,8 @@
 /**
  * Build the deployable bundles from src/.
  *
- * - build/bundle.mjs is the local Node entry.
- * - build/worker.js is the Cloudflare Workers entry.
+ * - bundle.mjs is the local Node entry.
+ * - worker.js is the Cloudflare Workers entry.
  *
  * Text assets (client, service worker, homepage) are loaded through the
  * text-asset plugin, so the source tree keeps them as ordinary files.
@@ -40,7 +40,7 @@ const common = {
 await build({
     ...common,
     entryPoints: ["src/index.mjs"],
-    outfile: "build/bundle.mjs",
+    outfile: "bundle.mjs",
     platform: "node"
 });
 
@@ -65,7 +65,7 @@ const workerExternals = [
 await build({
     ...common,
     entryPoints: ["src/index.mjs"],
-    outfile: "build/worker.js",
+    outfile: "worker.js",
     platform: "neutral",
     external: workerExternals
 });
