@@ -25,11 +25,12 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 ## 部署
 
-### Cloudflare Workers
+<details>
+<summary><code><strong>「 Cloudflare Workers 部署 」</strong></code></summary>
 
 有两种部署方式。
 
-#### 方式一：Dashboard 直接粘贴
+**方式一：Dashboard 直接粘贴**
 
 1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
 2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
@@ -41,7 +42,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
 
-#### 方式二：连接 GitHub
+**方式二：连接 GitHub**
 
 1. Fork 本仓库。
 2. 在 Dashboard 打开 **Workers & Pages**，新建 Worker，选择 **Connect to Git**，授权并选择 fork 后的仓库和分支。
@@ -52,7 +53,10 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
-### Node.js / VPS
+</details>
+
+<details>
+<summary><code><strong>「 Node.js / VPS 部署 」</strong></code></summary>
 
 1. 安装 Node.js 22+，克隆仓库并安装依赖。
 2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
@@ -86,6 +90,8 @@ server {
 5. 访问 `https://proxy.example.com/your-password/`。
 
 Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
+
+</details>
 
 ## 工作原理
 
