@@ -6,7 +6,7 @@
  * functions here treat the upstream body as untrusted text.
  */
 
-import { isLoginHost } from "./config.mjs";
+import { isLoginHost } from "../config.mjs";
 
 // Replace identifiers while preserving strings, comments, regex literals, and
 // template literals. This is a small tokenizer, not a full JS parser.

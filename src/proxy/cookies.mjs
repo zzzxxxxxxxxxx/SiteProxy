@@ -6,7 +6,7 @@
  * proxy-identifying request headers.
  */
 
-import { isNodeEnvironment } from "./config.mjs";
+import { isNodeEnvironment } from "../config.mjs";
 
 // Parse the first two path segments of `http/host/...`.
 function parseProtocolHost(path) {

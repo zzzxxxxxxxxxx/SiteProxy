@@ -1,15 +1,11 @@
 /**
- * Proxy request pipeline.
+ * Proxy request middleware.
  *
- * Ordering is security-sensitive:
- *   1. serve the token-scoped service worker or built-in homepage;
- *   2. normalize token/referer/cookie into a target URL;
- *   3. forward the request and rewrite the upstream response.
- * The token in the URL path is the only authentication gate; do not move the
- * service-worker route ahead of the token check.
+ * Resolves the target URL, builds upstream headers, forwards the request, and
+ * hands the upstream Response to the response builder. Token/referer/cookie
+ * normalization runs before this module.
  */
-
-import { getConfig, isSpecialSite } from "./config.mjs";
+import { getConfig, isSpecialSite } from "../config.mjs";
 import { buildProxyResponse } from "./response.mjs";
 import {
   parseProtocolHost,
@@ -22,7 +18,6 @@ import {
   unproxyUrlString,
   isNodeRuntimeCompat
 } from "./cookies.mjs";
-import { homePageHtml, serviceWorkerSource } from "./embedded/index.mjs";
 
 var proxyRequestMiddleware = async (context, next, options = {}) => {
   let getConfigFn = options.getConfig || getConfig;
@@ -183,23 +178,6 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   };
   // Filter upstream response headers and scope Set-Cookie to the proxy path.
   let processResponseHeaders = async (responseHeaders, oversizedHeaders) => {
-    const helpers2 = {
-      callA2: function (a2, b2) {
-        return a2(b2);
-      },
-      lessThan: function (c2, d2) {
-        return c2 < d2;
-      },
-      callE2: function (e2, f2) {
-        return e2(f2);
-      },
-      callG2: function (g2, h2, i2, j2) {
-        return g2(h2, i2, j2);
-      },
-      stringConstant: "Set-Cookie",
-      stringConstant2: "close",
-      stringConstant3: "error"
-    };
     let resultHeaders = new Headers();
     let setCookieValues = [];
     let maxHeaderLength = 4096;
@@ -257,11 +235,11 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
     setCookieValues.forEach(setCookie => {
       setCookie.split(/,(?!(?:\s+[0-9]{2}))/).forEach(cookie => {
-        if (helpers2.callE2(isMalformedCookie, cookie)) {
+        if (isMalformedCookie(cookie)) {
           return;
         }
-        let rewrittenCookie = helpers2.callG2(rewriteSetCookie, cookie, proxyHost, cookiePath);
-        resultHeaders.append(helpers2.stringConstant, rewrittenCookie);
+        let rewrittenCookie = rewriteSetCookie(cookie, proxyHost, cookiePath);
+        resultHeaders.append("Set-Cookie", rewrittenCookie);
       });
     });
     return resultHeaders;
@@ -338,135 +316,5 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     oversizedHeaders: oversizedHeaders2
   });
 };
-// Serve the homepage and the token-scoped service worker. Keep this before
-// normalizeProxyRequest so these paths are not treated as upstream URLs.
-var serveServiceWorker = async (context, next) => {
-  let config = getConfig();
-  let proxyPrefix = config.proxy_url + config.token_prefix;
-  let requestUrl = new URL(context.req.url);
-  if (context.req.extractedUrl) {
-    requestUrl = new URL(context.req.extractedUrl);
-  }
-  let tokenPrefix = config.token_prefix.endsWith("/") ? config.token_prefix : config.token_prefix + "/";
-  let serviceWorkerPath = tokenPrefix + "siteproxy_service_worker.js";
-  // The homepage is served directly, so opening the token root is a 200
-  // instead of a redirect to an external site.
-  let homePath = tokenPrefix;
-  let homePathNoSlash = tokenPrefix.endsWith("/") ? tokenPrefix.slice(0, -1) : tokenPrefix;
-  let isHomeRequest = requestUrl.pathname === homePath || requestUrl.pathname === homePathNoSlash;
-  let isReadMethod = context.req.method === "GET" || context.req.method === "HEAD";
-  if (isHomeRequest && isReadMethod) {
-    return context.html(homePageHtml);
-  }
-  if (requestUrl.pathname === serviceWorkerPath) {
-    let searchParams = requestUrl.searchParams;
-    let proxyRealProtocol = searchParams.get("proxy_real_protocol");
-    let proxyRealHost = searchParams.get("proxy_real_host");
-    if (!proxyRealHost) {
-      return next();
-    }
-    // The service worker needs the deployment prefix and target in its
-    // generated prelude. This route is token-gated by its path above.
-    const scriptPrelude =
-      "\n      const proxy_url_prefix = '" + proxyPrefix + "';\n" +
-      "      const proxy_real_protocol = '" + proxyRealProtocol + "';\n" +
-      "      const proxy_real_host = '" + proxyRealHost + "';\n" +
-      "      const config_proxy_url = '" + config.proxy_url + "';\n" +
-      "      const config_token_prefix = '" + config.token_prefix + "';\n    ";
-    let scriptBody = scriptPrelude + serviceWorkerSource;
-    return context.text(scriptBody, 200, {
-      "Content-Type": "application/javascript",
-      "Cache-Control": "no-cache, no-store, must-revalidate"
-    });
-  }
-  return next();
-};
-var parseCookieStringSimple = cookieString => {
-  let cookies = {};
-  cookieString.split(";").forEach(part => {
-    let [name, value] = part.split("=").map(item => item.trim());
-    cookies[name] = value;
-  });
-  return cookies;
-};
-// Normalize token/referer/cookie-derived paths into a proxied target URL.
-var normalizeProxyRequest = async (context, next) => {
-  let config = getConfig();
-  let proxyPrefix = config.proxy_url + config.token_prefix;
-  let requestUrl = new URL(context.req.url);
-  context.req.extractedUrl = context.req.url;
-  let pathname = requestUrl.pathname;
-  let hadTokenPrefix = false;
-  if (requestUrl.pathname.startsWith(config.token_prefix)) {
-    pathname = requestUrl.pathname.substring(config.token_prefix.length);
-    hadTokenPrefix = true;
-  }
-  let tokenIndex = pathname.indexOf(config.token_prefix);
-  if (tokenIndex !== -1) {
-    pathname = pathname.substring(tokenIndex + config.token_prefix.length);
-    let {
-      protocol: protocol,
-      host: host
-    } = parseProtocolHost(pathname);
-    if (protocol === "http" || protocol === "https") {
-      pathname = pathname.substring(pathname.indexOf(host) + host.length);
-      let rewrittenUrl = "" + proxyPrefix + protocol + "/" + host + pathname + requestUrl.search;
-      if (pathname) {
-        context.req.extractedUrl = rewrittenUrl;
-      }
-      return await next();
-    }
-  }
-  let {
-    protocol: cookieProtocol,
-    host: cookieHost
-  } = parseProtocolHost(pathname);
-  if (pathname === "") {
-    let homeUrl = proxyPrefix;
-    if (pathname) {
-      context.req.extractedUrl = homeUrl;
-    }
-    if (hadTokenPrefix) {
-      return context.redirect(homeUrl);
-    } else {
-      return await next();
-    }
-  } else if (cookieProtocol !== "http" && cookieProtocol !== "https") {
-    if (config.default_password) {
-      let defaultHomeUrl = proxyPrefix;
-      if (pathname) {
-        context.req.extractedUrl = defaultHomeUrl;
-      }
-      return context.redirect(defaultHomeUrl);
-    }
-    let cookieValues = parseCookieStringSimple(context.req.raw.headers.get("cookie") || "");
-    cookieProtocol = cookieValues.proxy_real_protocol;
-    cookieHost = cookieValues.proxy_real_host;
-    if (cookieProtocol && cookieHost) {
-      let cookieRewrittenUrl = "" + proxyPrefix + cookieProtocol + "/" + cookieHost + pathname + requestUrl.search;
-      if (pathname) {
-        context.req.extractedUrl = cookieRewrittenUrl;
-      }
-      return await next();
-    }
-  }
-  let unproxiedSearch = unproxyUrl(requestUrl.search);
-  if (unproxiedSearch !== requestUrl.search) {
-    let searchRewrittenUrl = requestUrl.protocol + "//" + requestUrl.host + requestUrl.pathname + unproxiedSearch;
-    if (pathname) {
-      context.req.extractedUrl = searchRewrittenUrl;
-    }
-    return await next();
-  }
-  await next();
-};
-var unproxyUrl = url => {
-  let config = getConfig();
-  let proxyPrefix = config.proxy_url + config.token_prefix;
-  let result = url.replace(new RegExp(proxyPrefix + "(http[s]?)/([^/]+)"), "$1://$2");
-  result = result || "";
-  return result;
-};
 
-
-export { serveServiceWorker, normalizeProxyRequest, proxyRequestMiddleware };
+export { proxyRequestMiddleware };

@@ -5,8 +5,8 @@
  * response headers into a service-worker envelope, and rewrites redirects.
  */
 
-import { getConfig, isLoginHost, isNodeEnvironment } from "./config.mjs";
-import { rewriteInlineScript } from "./rewrite.mjs";
+import { getConfig, isLoginHost, isNodeEnvironment } from "../config.mjs";
+import { rewriteInlineScript } from "../rewrite/index.mjs";
 
 var zlibModule;
 var locationGuardSnippet = "if(typeof self!=='undefined'&&typeof self.___location==='undefined'){try{self.___location=self.location}catch(e){}}\n";
