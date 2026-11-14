@@ -2126,6 +2126,17 @@ function loadConfig(onConfig) {
     }
   }
 }
+function applyWorkerEnv(env) {
+  if (!env) {
+    return;
+  }
+  if (env.proxy_url) {
+    globalThis.proxy_url = env.proxy_url;
+  }
+  if (env.token_prefix !== void 0) {
+    globalThis.token_prefix = env.token_prefix;
+  }
+}
 function getConfig() {
   if (isNodeEnvironment()) {
     if (appConfig === void 0) {
@@ -5715,7 +5726,10 @@ loadConfig((config) => {
   }
 });
 var workerEntry = {
-  fetch: honoApp.fetch
+  fetch(request, env, executionCtx) {
+    applyWorkerEnv(env);
+    return honoApp.fetch(request, env, executionCtx);
+  }
 };
 var index_default = workerEntry;
 export {

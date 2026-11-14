@@ -67,6 +67,23 @@ function loadConfig(onConfig) {
         }
     }
 }
+/**
+ * Apply Cloudflare Worker [vars] to the process-wide defaults. Wrangler
+ * exposes vars through the fetch(env) argument; the rest of the proxy reads
+ * config through getConfig(), so this keeps a single source of truth.
+ */
+function applyWorkerEnv(env) {
+    if (!env) {
+        return;
+    }
+    if (env.proxy_url) {
+        globalThis.proxy_url = env.proxy_url;
+    }
+    if (env.token_prefix !== undefined) {
+        globalThis.token_prefix = env.token_prefix;
+    }
+}
+
 /** Return the cached config, or a conservative default when not loaded yet. */
 function getConfig() {
     if (isNodeEnvironment()) {
@@ -123,4 +140,4 @@ function isSpecialSite(url) {
     return matched;
 }
 
-export { isNodeEnvironment, normalizeConfig, loadConfig, getConfig, isLoginHost, isSpecialSite };
+export { isNodeEnvironment, normalizeConfig, loadConfig, getConfig, applyWorkerEnv, isLoginHost, isSpecialSite };

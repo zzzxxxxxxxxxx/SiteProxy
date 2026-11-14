@@ -6,7 +6,7 @@
  * is intentionally registered before the proxy middleware.
  */
 import { Hono } from "hono";
-import { loadConfig, isNodeEnvironment } from "./config.mjs";
+import { loadConfig, isNodeEnvironment, applyWorkerEnv } from "./config.mjs";
 import { clientScriptSource } from "./embedded/index.mjs";
 import { serveHomePage } from "./routes/home.mjs";
 import { serveServiceWorker } from "./routes/service-worker.mjs";
@@ -78,7 +78,11 @@ loadConfig((config) => {
 });
 
 const workerEntry = {
-    fetch: honoApp.fetch
+    fetch(request, env, executionCtx) {
+        // Wrangler [vars] arrive in env, not process.env.
+        applyWorkerEnv(env);
+        return honoApp.fetch(request, env, executionCtx);
+    }
 };
 
 export default workerEntry;
