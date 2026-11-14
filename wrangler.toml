@@ -7,5 +7,5 @@ compatibility_date = "2025-07-23"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-proxy_url = "https://test4.netptop.workers.dev"
-token_prefix = "/xxx/"
+proxy_url = "https://proxy.example.com"
+token_prefix = "/your-password/"

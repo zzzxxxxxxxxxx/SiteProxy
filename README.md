@@ -33,7 +33,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
 2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
 3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
-   - `proxy_url`：Worker 的访问地址，例如 `https://siteproxy.your-subdomain.workers.dev`，结尾不要带 `/`
+   - `proxy_url`：Worker 的访问地址，例如 `https://proxy.example.com`，结尾不要带 `/`；实际填你的 Worker 域名
    - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
 4. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
 5. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
@@ -95,7 +95,7 @@ Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 
 ```
 浏览器
-  │  https://proxy.example.com/password/https/example.com/path
+  │  https://proxy.example.com/your-password/https/example.com/path
   ▼
 Hono 应用（Node / Cloudflare Worker）
   │  1. 返回浏览器端脚本、首页或 Service Worker
@@ -112,16 +112,18 @@ Hono 应用（Node / Cloudflare Worker）
 代理后的 URL 形如：
 
 ```text
-{proxy_url}{token_prefix}{http|https}/{目标主机}/{目标路径}
+{proxy_url}{token_prefix}{protocol}/{host}/{path}
 ```
+
+统一约定：本文用 `https://proxy.example.com` 表示 `proxy_url`，用 `/your-password/` 表示 `token_prefix`；`protocol` 只能是 `http` 或 `https`。
 
 例如：
 
 | 用途 | 示例 |
 | --- | --- |
-| 代理首页 | `https://proxy.example.com/mysecret/` |
-| 访问 example.com | `https://proxy.example.com/mysecret/https/example.com/` |
-| 访问带端口的本地服务 | `https://proxy.example.com/mysecret/http/localhost:5007/hello` |
+| 代理首页 | `https://proxy.example.com/your-password/` |
+| 访问 example.com | `https://proxy.example.com/your-password/https/example.com/` |
+| 访问带端口的本地服务 | `https://proxy.example.com/your-password/http/localhost:5007/hello` |
 
 只有 `http` 和 `https` 两种协议会被转发。目标页面内部的相对链接、绝对链接和重定向都会由服务端或浏览器端脚本继续改写，因此进入目标站点后一般不需要手动拼接 URL。
 
@@ -130,7 +132,7 @@ Hono 应用（Node / Cloudflare Worker）
 在浏览器地址栏直接打开按上面的格式拼好的 URL 即可，例如把 `https://example.com/path` 改成：
 
 ```text
-https://proxy.example.com/mysecret/https/example.com/path
+https://proxy.example.com/your-password/https/example.com/path
 ```
 
 需要注意，内置首页只是静态导航页：其中的站点链接和搜索框都会直接打开目标站点，不会自动经过代理。要通过代理访问目标站点，请使用上述 URL 形式。进入代理后的页面后，页面内的跳转、表单请求和脚本发起的大部分请求会由服务端改写和客户端脚本接管。
@@ -140,7 +142,7 @@ https://proxy.example.com/mysecret/https/example.com/path
 1. **返回客户端脚本**：任何以 `siteproxy-response-injected.js` 结尾的请求都直接返回内嵌的客户端脚本，不再当作目标 URL 处理。
 2. **清理 CSP**：代理会改写页面并注入脚本，因此响应链路上会删除 `Content-Security-Policy` 及 `Content-Security-Policy-Report-Only`。
 3. **首页与 Service Worker**：token 根路径返回内置首页；`{token_prefix}siteproxy_service_worker.js` 返回带有当前配置前缀的 Service Worker 脚本。
-4. **规范化目标地址**：`src/proxy/normalize.mjs` 把 token 路径、Referer、代理 Cookie 等不同来源的路径统一成 `/{token}/{protocol}/{host}/...`。
+4. **规范化目标地址**：`src/proxy/normalize.mjs` 把 token 路径、Referer、代理 Cookie 等不同来源的路径统一成 `{token_prefix}{protocol}/{host}/...`。
 5. **转发请求**：`src/proxy/request.mjs` 解析目标主机，过滤 `proxy_real_*` 等内部 Cookie 和代理特征请求头，重写 `Referer`/`Origin`，然后用 `redirect: "manual"` 请求上游。CORS 预检请求（`OPTIONS`）会被直接转发。
 6. **改写响应**：`src/proxy/response.mjs` 改写 `Location`，对状态码小于 500 的 HTML/JS/CSS 解压、改写、注入脚本并重新压缩，最后处理响应头与 Cookie。
 
