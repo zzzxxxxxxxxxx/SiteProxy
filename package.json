@@ -7,8 +7,6 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node bundle.mjs",
-    "format": "prettier --write \"src/**/*.mjs\" \"scripts/*.mjs\" src/assets/client.js src/assets/service-worker.js",
-    "format:check": "prettier --check \"src/**/*.mjs\" \"scripts/*.mjs\" src/assets/client.js src/assets/service-worker.js",
     "wrangler-login": "wrangler login",
     "deploy-cf-worker": "wrangler deploy"
   },
@@ -18,7 +16,6 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "prettier": "3.6.2",
     "wrangler": "4.72.0"
   }
 }

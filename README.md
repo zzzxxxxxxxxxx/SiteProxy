@@ -247,8 +247,6 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 | --- | --- |
 | `npm run build` | 用 esbuild 生成 Node 产物 `bundle.mjs` 与 Workers 产物 `worker.js` |
 | `npm start` | 运行 Node 产物 |
-| `npm run format` | 用 Prettier 格式化 `src/`、`scripts/` 与两个浏览器端脚本 |
-| `npm run format:check` | 检查格式而不写入 |
 
 ### 构建说明
 
@@ -259,7 +257,7 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 
 ### 代码风格
 
-Prettier 配置为 4 空格缩进、120 列宽、无尾逗号、双引号、LF 换行。
+代码统一使用 4 空格缩进、120 列宽、双引号、LF 换行。
 
 ## 已知限制与注意事项
 
