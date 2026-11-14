@@ -4174,7 +4174,6 @@ function parseProtocolHost(path) {
     host
   };
 }
-var isNodeRuntimeCompat = isNodeEnvironment;
 function isMalformedCookie(cookie) {
   let semicolonIndex = cookie.indexOf(";");
   return semicolonIndex !== -1 && cookie.substring(0, semicolonIndex).indexOf("=") === -1;
@@ -4949,16 +4948,15 @@ function rewriteLocation({
   }
   return rewrittenLocation;
 }
-var isNodeRuntime = isNodeEnvironment;
 async function decompressBody(buffer, encoding) {
-  if (isNodeRuntime()) {
+  if (isNodeEnvironment()) {
     return await decompressBodyNode(buffer, encoding);
   } else {
     return await decompressBodyWeb(buffer, encoding);
   }
 }
 async function compressBody(buffer, encoding) {
-  if (isNodeRuntime()) {
+  if (isNodeEnvironment()) {
     return await compressBodyNode(buffer, encoding);
   } else {
     return await compressBodyWeb(buffer, encoding);
@@ -5360,7 +5358,7 @@ async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript,
     responseBody = body;
   }
   if (contentEncoding) {
-    if (isNodeRuntime() && proxyResponse.status < 500) {
+    if (isNodeEnvironment() && proxyResponse.status < 500) {
       if (body == null) {
         body = new Uint8Array(0);
       }
@@ -5493,7 +5491,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
       cookieHeader = strippedCookie;
     }
     if (cookieHeader) {
-      let cookieLength = isNodeRuntimeCompat() ? Buffer.byteLength(cookieHeader) : new TextEncoder().encode(cookieHeader).byteLength;
+      let cookieLength = isNodeEnvironment() ? Buffer.byteLength(cookieHeader) : new TextEncoder().encode(cookieHeader).byteLength;
       console.log("cookieHeader length:" + cookieLength);
       if (cookieLength > 4e3) {
         let expireCookies = cookieHeader.split(";").map((part) => part.trim().split("=", 2)).map(

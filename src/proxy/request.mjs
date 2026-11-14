@@ -5,7 +5,7 @@
  * hands the upstream Response to the response builder. Token/referer/cookie
  * normalization runs before this module.
  */
-import { getConfig, isSpecialSite } from "../config.mjs";
+import { getConfig, isSpecialSite, isNodeEnvironment } from "../config.mjs";
 import { buildProxyResponse } from "./response.mjs";
 import {
     parseProtocolHost,
@@ -15,8 +15,7 @@ import {
     buildCookieVariants,
     stripProxyHeaders,
     isMalformedCookie,
-    unproxyUrlString,
-    isNodeRuntimeCompat
+    unproxyUrlString
 } from "./cookies.mjs";
 
 var proxyRequestMiddleware = async (context, next, options = {}) => {
@@ -130,7 +129,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             cookieHeader = strippedCookie;
         }
         if (cookieHeader) {
-            let cookieLength = isNodeRuntimeCompat()
+            let cookieLength = isNodeEnvironment()
                 ? Buffer.byteLength(cookieHeader)
                 : new TextEncoder().encode(cookieHeader).byteLength;
             console.log("cookieHeader length:" + cookieLength);

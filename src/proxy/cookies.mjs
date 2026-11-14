@@ -6,8 +6,6 @@
  * proxy-identifying request headers.
  */
 
-import { isNodeEnvironment } from "../config.mjs";
-
 // Parse the first two path segments of `http/host/...`.
 function parseProtocolHost(path) {
     let pattern = /^([^:/?#]+)\/([^/?#]+)/;
@@ -23,7 +21,6 @@ function parseProtocolHost(path) {
         host: host
     };
 }
-var isNodeRuntimeCompat = isNodeEnvironment;
 function isMalformedCookie(cookie) {
     let semicolonIndex = cookie.indexOf(";");
     return semicolonIndex !== -1 && cookie.substring(0, semicolonIndex).indexOf("=") === -1;
@@ -193,6 +190,5 @@ export {
     buildCookieVariants,
     stripProxyHeaders,
     isMalformedCookie,
-    unproxyUrlString,
-    isNodeRuntimeCompat
+    unproxyUrlString
 };

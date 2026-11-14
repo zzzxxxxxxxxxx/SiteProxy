@@ -82,18 +82,17 @@ function rewriteLocation({
     }
     return rewrittenLocation;
 }
-var isNodeRuntime = isNodeEnvironment;
 // Compression is intentionally split by runtime: Node uses zlib, Workers use
 // the Web Compression Streams API.
 async function decompressBody(buffer, encoding) {
-    if (isNodeRuntime()) {
+    if (isNodeEnvironment()) {
         return await decompressBodyNode(buffer, encoding);
     } else {
         return await decompressBodyWeb(buffer, encoding);
     }
 }
 async function compressBody(buffer, encoding) {
-    if (isNodeRuntime()) {
+    if (isNodeEnvironment()) {
         return await compressBodyNode(buffer, encoding);
     } else {
         return await compressBodyWeb(buffer, encoding);
@@ -501,7 +500,7 @@ async function rewriteResponseBody(
         responseBody = body;
     }
     if (contentEncoding) {
-        if (isNodeRuntime() && proxyResponse.status < 500) {
+        if (isNodeEnvironment() && proxyResponse.status < 500) {
             if (body == null) {
                 body = new Uint8Array(0);
             }
