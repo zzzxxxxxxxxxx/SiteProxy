@@ -5146,8 +5146,19 @@ loadConfig((config) => {
   });
   honoApp.use("*", async (context, next) => {
     await next();
-    context.res.headers.delete("Content-Security-Policy");
-    context.res.headers.delete("Content-Security-Policy-Report-Only");
+    const response = context.res;
+    const headers = new Headers(response.headers);
+    const hasCsp = headers.has("Content-Security-Policy") || headers.has("Content-Security-Policy-Report-Only");
+    if (!hasCsp) {
+      return;
+    }
+    headers.delete("Content-Security-Policy");
+    headers.delete("Content-Security-Policy-Report-Only");
+    context.res = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
   });
   honoApp.use("*", serveHomePage);
   honoApp.use("*", serveServiceWorker);
