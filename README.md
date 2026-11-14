@@ -125,55 +125,6 @@ https://proxy.example.com/mysecret/https/example.com/path
 
 `bundle.mjs` 和 `worker.js` 是生成文件，已提交到仓库；修改 `src/` 后需要重新构建，不要手工编辑它们。
 
-## 快速开始
-
-### 环境要求
-
-- Node.js **22 或更高版本**
-- npm
-- 部署到 Cloudflare 时需要可用的 Cloudflare 账号
-
-### 安装、构建与运行
-
-```bash
-npm install
-npm run build   # 生成 bundle.mjs 和 worker.js
-npm start       # 等价于 node bundle.mjs
-```
-
-启动后访问 <http://localhost:5006/user22334455/> 即可看到内置首页。
-
-`npm start` 不会自动构建；修改源码后请先执行 `npm run build`。Node 进程需要在项目根目录运行，因为它会从当前工作目录读取 `config.json`。
-
-### 配置 config.json
-
-```json
-{
-    "proxy_url": "https://proxy.example.com",
-    "token_prefix": "/your-password/",
-    "local_listen_port": 5006,
-    "description": "token_prefix 相当于网站密码，请谨慎设置。"
-}
-```
-
-| 字段 | 适用环境 | 说明 |
-| --- | --- | --- |
-| `proxy_url` | Node / Worker | 对外访问地址，必须与浏览器实际使用的协议、域名和端口完全一致，结尾不要带斜杠。生成的重写链接、Cookie 和 Service Worker 都依赖它。 |
-| `token_prefix` | Node / Worker | 访问前缀，兼作密码。必须以 `/` 开头和结尾。 |
-| `local_listen_port` | Node | HTTP 监听端口，通常设为 `5006`，需要与反向代理配置一致。 |
-| `description` | Node | 仅作备注，程序不读取。 |
-
-Node 模式下 `proxy_url`、`token_prefix`、`local_listen_port` 都应显式配置。
-
-Node 模式在启动时读取 `config.json`，修改后重启进程即可，不需要重新构建。Worker 模式从 Worker 的 Variables and Secrets 读取 `proxy_url` 和 `token_prefix`，通过 `fetch(request, env, ctx)` 的 `env` 参数传入；修改变量后重新部署即可，不需要重新构建。
-
-安全提示：
-
-- `token_prefix` 为空、`/` 或 `//` 时会被自动改成 `/default/`，相当于没有密码；请务必设置足够复杂的前缀。
-- 知道完整代理 URL 的人都能使用你的代理，不要把带 token 的链接公开发布。
-- 对外部署请使用 HTTPS。Service Worker 只在安全上下文（HTTPS 或 localhost）中可用，HTTP 部署会导致动态请求接管和大响应头还原失效。
-- `proxy_url` 与实际访问地址不一致时，重定向、Cookie 和脚本注入都会指向错误的位置。
-
 ## 部署
 
 ### Node.js / VPS
@@ -254,10 +205,6 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 
 - Node 产物平台为 `node`；
 - Worker 产物平台为 `neutral`，并把 `@hono/node-server`、`fs`、`http`、`zlib` 等 Node 内置模块标记为 external。
-
-### 代码风格
-
-代码统一使用 4 空格缩进、120 列宽、双引号、LF 换行。
 
 ## 已知限制与注意事项
 
