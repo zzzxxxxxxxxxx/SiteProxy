@@ -138,9 +138,18 @@ async function decodeOversizedHeaders(response) {
     });
 }
 function stripCspHeaders(response) {
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
     const headers = new Headers(response.headers);
+    const hasCsp =
+        headers.has("content-security-policy") || headers.has("content-security-policy-report-only");
+    if (!hasCsp || contentType.indexOf("text/html") === -1) {
+        return response;
+    }
     headers.delete("content-security-policy");
     headers.delete("content-security-policy-report-only");
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    headers.delete("transfer-encoding");
     return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
