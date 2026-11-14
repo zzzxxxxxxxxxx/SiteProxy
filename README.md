@@ -115,8 +115,6 @@ Hono 应用（Node / Cloudflare Worker）
 {proxy_url}{token_prefix}{protocol}/{host}/{path}
 ```
 
-统一约定：本文用 `https://proxy.example.com` 表示 `proxy_url`，用 `/your-password/` 表示 `token_prefix`；`protocol` 只能是 `http` 或 `https`。
-
 例如：
 
 | 用途 | 示例 |
