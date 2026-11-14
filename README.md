@@ -30,7 +30,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 **方式一：Dashboard 直接粘贴**
 
-1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
+1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，点击“创建应用程序”，选择“从 Hello World! 开始”，自定义Worker name，点击部署。
 2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
 3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
    - `proxy_url`：Worker 的访问地址，例如 `https://proxy.example.com`，结尾不要带 `/`；实际填你的 Worker 域名
