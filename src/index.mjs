@@ -15,11 +15,7 @@ import { proxyRequestMiddleware } from "./proxy/request.mjs";
 
 const honoApp = new Hono();
 
-console.log("[index] isNodeEnvironment:", isNodeEnvironment());
-console.log("[index] IS_NODE:", true);
-
 loadConfig(config => {
-  console.log("node environment!!!");
   globalThis.proxy_url = config.proxy_url;
   globalThis.token_prefix = config.token_prefix || "/user22334455/";
 
@@ -37,13 +33,7 @@ loadConfig(config => {
     await next();
   });
 
-  // 2. Placeholder middleware preserved from the original bundle. It currently
-  //    only continues the chain.
-  honoApp.use("*", async (context, next) => {
-    await next();
-  });
-
-  // 3. Remove upstream CSP headers after proxying. The proxy rewrites bodies
+  // 2. Remove upstream CSP headers after proxying. The proxy rewrites bodies
   //    and injects its own client, so the target policy is not meaningful here.
   honoApp.use("*", async (context, next) => {
     await next();
@@ -51,14 +41,14 @@ loadConfig(config => {
     context.res.headers.delete("Content-Security-Policy-Report-Only");
   });
 
-  // 4. Proxy pipeline: token-scoped homepage/service worker, target
+  // 3. Proxy pipeline: token-scoped homepage/service worker, target
   //    normalization, then the upstream fetch and response rewrite.
   honoApp.use("*", serveHomePage);
   honoApp.use("*", serveServiceWorker);
   honoApp.use("*", normalizeProxyRequest);
   honoApp.use("*", proxyRequestMiddleware);
 
-  // 5. Final error mapping for the proxy chain.
+  // 4. Final error mapping for the proxy chain.
   honoApp.use("*", async (context, next) => {
     try {
       await next();

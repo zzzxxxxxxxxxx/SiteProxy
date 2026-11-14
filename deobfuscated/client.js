@@ -13,22 +13,22 @@
       if (window.siteproxyLog) {
         window.siteproxyLog("[siteproxy] injected script starting");
       }
-      window.addEventListener("popstate", function (argA) {
+      window.addEventListener("popstate", function (event) {
         if (window.siteproxyLog) {
           window.siteproxyLog("[siteproxy] popstate", window.location.href);
         }
       });
-      window.addEventListener("hashchange", function (argA) {
+      window.addEventListener("hashchange", function (event) {
         if (window.siteproxyLog) {
-          window.siteproxyLog("[siteproxy] hashchange", argA.newURL);
+          window.siteproxyLog("[siteproxy] hashchange", event.newURL);
         }
       });
       window.___URL = window.URL;
       (function () {
         if (typeof Proxy === "undefined") {
-          window.Proxy = function (argA, argB) {
+          window.Proxy = function (target, handler) {
             console.warn("Proxy unsupported; falling back to direct overrides");
-            return argA;
+            return target;
           };
         }
         function rewriteUrlFallback(url) {
@@ -120,7 +120,7 @@
           return url;
         }
         window.removeProxyPrefixFallback = removeProxyPrefixFallback;
-        window.removeProxyPrefix = argA => window.urlMeta.unrewrite(argA);
+        window.removeProxyPrefix = url => window.urlMeta.unrewrite(url);
         function rewriteUrl(url, protocol, host) {
           if (!url.startsWith(config_proxy_url)) {
             return removeProxyPrefixFallback(url);
@@ -175,9 +175,9 @@
         }
         window.getRefererFromLocation = rewriteUrl;
         class URLMeta {
-          constructor(argA = window.location.href, argB = "") {
-            this.baseUrl = new URL(removeProxyPrefixFallback(argA));
-            this.frameName = argB;
+          constructor(href = window.location.href, frameName = "") {
+            this.baseUrl = new URL(removeProxyPrefixFallback(href));
+            this.frameName = frameName;
           }
           rewrite(input) {
             const originalValue = input;
@@ -287,26 +287,26 @@
               return rewriteUrlFallback(value);
             }
           }
-          isSpecialScheme(argA) {
-            return ["blob:", "javascript:", "mailto:", "#", "about:", "chrome:", "data:", "ftp:", "file:", "tel:", "sms:", "view-source:", "webcal:", "content:", "ssh:", "vbscript:"].some(prefix => argA.startsWith(prefix));
+          isSpecialScheme(url) {
+            return ["blob:", "javascript:", "mailto:", "#", "about:", "chrome:", "data:", "ftp:", "file:", "tel:", "sms:", "view-source:", "webcal:", "content:", "ssh:", "vbscript:"].some(prefix => url.startsWith(prefix));
           }
-          unrewrite(argA) {
+          unrewrite(input) {
             try {
-              const originalValue = argA;
-              if (argA && typeof argA === "object" && argA.href && typeof argA.href === "string") {
-                argA = argA.href;
-              } else if (argA instanceof URL) {
-                argA = argA.href;
+              const originalValue = input;
+              if (input && typeof input === "object" && input.href && typeof input.href === "string") {
+                input = input.href;
+              } else if (input instanceof URL) {
+                input = input.href;
               }
-              if (typeof argA !== "string") {
+              if (typeof input !== "string") {
                 return originalValue;
               }
               if (window.siteproxyLog) {
-                window.siteproxyLog("[URLMeta.unrewrite] input:", argA);
+                window.siteproxyLog("[URLMeta.unrewrite] input:", input);
               }
-              if (!argA.startsWith(proxy_url_prefix)) {
+              if (!input.startsWith(proxy_url_prefix)) {
                 try {
-                  const parsedUrl = new URL(argA);
+                  const parsedUrl = new URL(input);
                   if (parsedUrl.origin === window.location.origin) {
                     const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
                     const absoluteUrl = proxy_real_protocol + "://" + proxy_real_host + path;
@@ -318,9 +318,9 @@
                 } catch (error) {
                   console.error("URL origin check error:", error);
                 }
-                return argA;
+                return input;
               }
-              let url = argA.replace(proxy_url_prefix, "");
+              let url = input.replace(proxy_url_prefix, "");
               let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
               if (window.siteproxyLog) {
                 window.siteproxyLog("[URLMeta.unrewrite] proxy_url_prefix:", proxy_url_prefix, "tokenShort:", tokenPrefix);
@@ -349,7 +349,7 @@
                 try {
                   const parsedUrl = new URL(absoluteUrl);
                   if (parsedUrl.hostname === "localhost") {
-                    return argA;
+                    return input;
                   }
                   const href = parsedUrl.href;
                   if (window.siteproxyLog) {
@@ -377,24 +377,24 @@
               }
             } catch (error) {
               console.error("URL unrewrite error:", error);
-              return removeProxyPrefixFallback(argA);
+              return removeProxyPrefixFallback(input);
             }
           }
         }
         window.urlMeta = new URLMeta();
-        function getHostFromProxyPrefixedURL(argA) {
-          return new URLMeta().unrewrite(argA).split("/")[2] || proxy_real_host;
+        function getHostFromProxyPrefixedURL(url) {
+          return new URLMeta().unrewrite(url).split("/")[2] || proxy_real_host;
         }
         window.getHostFromProxyPrefixedURL = getHostFromProxyPrefixedURL;
-        function getPathnameFromProxyPrefixedURL(argA) {
-          if (!argA || typeof argA !== "string") {
+        function getPathnameFromProxyPrefixedURL(url) {
+          if (!url || typeof url !== "string") {
             return "/";
           }
-          if (!argA.startsWith(proxy_url_prefix)) {
+          if (!url.startsWith(proxy_url_prefix)) {
             return "/";
           }
           try {
-            const unrewritten = window.urlMeta.unrewrite(argA);
+            const unrewritten = window.urlMeta.unrewrite(url);
             if (unrewritten.startsWith(proxy_url_prefix)) {
               return "/";
             }
@@ -402,7 +402,7 @@
             return parsedUrl.pathname || "/";
           } catch (error) {
             console.error("getPathnameFromProxyPrefixedURL error:", error);
-            const rest = argA.substring(proxy_url_prefix.length);
+            const rest = url.substring(proxy_url_prefix.length);
             const parts = rest.split("/");
             if (parts.length > 2) {
               const path = parts.slice(2).join("/").replace(new RegExp("^/+", ""), "");
@@ -428,34 +428,34 @@
           }
         }
         window.getProtocolFromProxyPrefixedURL = getProtocolFromProxyPrefixedURL;
-        function setProtocolFromProxyPrefixedURL(argA, argB) {
-          if (!argA || typeof argA !== "string") {
-            return argA;
+        function setProtocolFromProxyPrefixedURL(url, protocol) {
+          if (!url || typeof url !== "string") {
+            return url;
           }
-          if (!argA.startsWith(proxy_url_prefix)) {
-            return argA;
+          if (!url.startsWith(proxy_url_prefix)) {
+            return url;
           }
           try {
-            const unrewritten = window.urlMeta.unrewrite(argA);
+            const unrewritten = window.urlMeta.unrewrite(url);
             const parsedUrl = new URL(unrewritten);
-            if (argB) {
-              if (argB !== "http" && argB !== "https") {
-                throw new Error("Invalid protocol: " + argB);
+            if (protocol) {
+              if (protocol !== "http" && protocol !== "https") {
+                throw new Error("Invalid protocol: " + protocol);
               }
-              parsedUrl.protocol = argB + ":";
+              parsedUrl.protocol = protocol + ":";
             }
             const host = parsedUrl.hostname + (parsedUrl.port ? ":" + parsedUrl.port : "");
             const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
             return proxy_url_prefix + parsedUrl.protocol.replace(":", "") + "/" + host + path;
           } catch (error) {
             console.error("setProtocol error:", error);
-            const rest = argA.substring(proxy_url_prefix.length);
+            const rest = url.substring(proxy_url_prefix.length);
             const parts = rest.split("/");
             if (parts.length >= 1) {
-              parts[0] = argB || parts[0];
+              parts[0] = protocol || parts[0];
               return proxy_url_prefix + parts.join("/");
             }
-            return argA;
+            return url;
           }
         }
         window.setProtocolFromProxyPrefixedURL = setProtocolFromProxyPrefixedURL;
@@ -463,14 +463,14 @@
       (function () {
         var originalWindowOpen = window.open;
         window.open = new Proxy(originalWindowOpen, {
-          apply(argA, argB, argC) {
+          apply(callback, thisArg, args) {
             try {
-              let [url, target, features] = argC;
-              argC[0] = window.urlMeta.rewrite(url);
-              return Reflect.apply(argA, argB, argC);
+              let [url, target, features] = args;
+              args[0] = window.urlMeta.rewrite(url);
+              return Reflect.apply(callback, thisArg, args);
             } catch (error) {
               console.error("window.open trap error:", error);
-              return originalWindowOpen.apply(argB, argC);
+              return originalWindowOpen.apply(thisArg, args);
             }
           }
         });
@@ -481,61 +481,61 @@
         }
         console.log("[siteproxy] Overriding History.pushState/replaceState");
         if (window.self === window.top) {
-          History.prototype.pushState = function (argA, argB, argC) {
+          History.prototype.pushState = function (state, title, url) {
             try {
-              console.log("[siteproxy] pushState called", argC);
+              console.log("[siteproxy] pushState called", url);
               if (window.siteproxyLog) {
-                window.siteproxyLog("[pushState] original url:", argC);
+                window.siteproxyLog("[pushState] original url:", url);
               }
-              argC = window.urlMeta.rewrite(argC);
+              url = window.urlMeta.rewrite(url);
               if (window.siteproxyLog) {
-                window.siteproxyLog("[pushState] rewritten url:", argC);
+                window.siteproxyLog("[pushState] rewritten url:", url);
               }
-              return originalPushState.call(this, argA, argB, argC);
+              return originalPushState.call(this, state, title, url);
             } catch (error) {
               console.error("pushState trap error:", error);
-              return originalPushState.call(this, argA, argB, argC);
+              return originalPushState.call(this, state, title, url);
             }
           };
-          History.prototype.replaceState = function (argA, argB, argC) {
+          History.prototype.replaceState = function (state, title, url) {
             try {
-              console.log("[siteproxy] replaceState called", argC);
+              console.log("[siteproxy] replaceState called", url);
               if (window.siteproxyLog) {
-                window.siteproxyLog("[replaceState] original url:", argC);
+                window.siteproxyLog("[replaceState] original url:", url);
               }
-              argC = window.urlMeta.rewrite(argC);
+              url = window.urlMeta.rewrite(url);
               if (window.siteproxyLog) {
-                window.siteproxyLog("[replaceState] rewritten url:", argC);
+                window.siteproxyLog("[replaceState] rewritten url:", url);
               }
-              return originalReplaceState.call(this, argA, argB, argC);
+              return originalReplaceState.call(this, state, title, url);
             } catch (error) {
               console.error("replaceState trap error:", error);
-              return originalReplaceState.call(this, argA, argB, argC);
+              return originalReplaceState.call(this, state, title, url);
             }
           };
         }
         History.prototype.___pushState = originalPushState;
         History.prototype.___replaceState = originalReplaceState;
         const originalLocation = window.location;
-        function isInvalidLocationValue(argA) {
-          if (argA == null) {
+        function isInvalidLocationValue(value) {
+          if (value == null) {
             return true;
           }
-          if (typeof argA === "object" && !(argA instanceof URL)) {
+          if (typeof value === "object" && !(value instanceof URL)) {
             try {
-              return String(argA) === "[object Object]";
+              return String(value) === "[object Object]";
             } catch (error) {
               return true;
             }
           }
-          if (typeof argA === "string" && (argA === "[object Object]" || argA === "undefined" || argA === "null")) {
+          if (typeof value === "string" && (value === "[object Object]" || value === "undefined" || value === "null")) {
             return true;
           }
           return false;
         }
         class LocationWrapper {
-          constructor(argA) {
-            this.originalLocation = argA;
+          constructor(location) {
+            this.originalLocation = location;
           }
           toString() {
             return window.urlMeta.unrewrite(this.originalLocation.href);
@@ -557,8 +557,8 @@
             }
             this.originalLocation.assign(rewritten);
           }
-          reload(argA = false) {
-            this.originalLocation.reload(argA);
+          reload(force = false) {
+            this.originalLocation.reload(force);
           }
           replace(value) {
             if (isInvalidLocationValue(value)) {
@@ -615,20 +615,20 @@
           get pathname() {
             return getPathnameFromProxyPrefixedURL(this.originalLocation.href);
           }
-          set pathname(argA) {}
+          set pathname(value) {}
           get host() {
             return getHostFromProxyPrefixedURL(this.originalLocation.href);
           }
-          set host(argA) {}
+          set host(value) {}
           get search() {
             return this.originalLocation.search;
           }
-          set search(argA) {}
+          set search(value) {}
           get hash() {
             return this.originalLocation.hash;
           }
-          set hash(argA) {
-            this.originalLocation.hash = argA;
+          set hash(value) {
+            this.originalLocation.hash = value;
           }
           get hostname() {
             let host = getHostFromProxyPrefixedURL(this.originalLocation.href);
@@ -638,7 +638,7 @@
             }
             return host;
           }
-          set hostname(argA) {}
+          set hostname(value) {}
           get port() {
             const host = getHostFromProxyPrefixedURL(this.originalLocation.href);
             const colonIndex = host.indexOf(":");
@@ -648,7 +648,7 @@
             }
             return port;
           }
-          set port(argA) {}
+          set port(value) {}
         }
         let locationWrapper = new LocationWrapper(originalLocation);
         if (window.siteproxyLog) {
@@ -706,23 +706,23 @@
           configurable: true
         });
         window.___location = new Proxy(window.___location, {
-          get(argA, argB) {
-            if (argB in argA) {
-              const property = argA[argB];
+          get(target, property) {
+            if (property in target) {
+              const property = target[property];
               if (typeof property === "function") {
-                return property.bind(argA);
+                return property.bind(target);
               } else {
                 return property;
               }
             }
-            return originalLocation[argB];
+            return originalLocation[property];
           },
-          set(argA, argB, argC) {
-            if (argB in argA) {
-              argA[argB] = argC;
+          set(target, property, value) {
+            if (property in target) {
+              target[property] = value;
               return true;
             }
-            originalLocation[argB] = argC;
+            originalLocation[property] = value;
             return true;
           }
         });
@@ -730,8 +730,8 @@
           get() {
             return window.___location.href;
           },
-          set(argA) {
-            window.___location.href = window.urlMeta.rewrite(argA);
+          set(value) {
+            window.___location.href = window.urlMeta.rewrite(value);
           },
           configurable: true
         });
@@ -741,7 +741,7 @@
             get: function () {
               return getHostFromProxyPrefixedURL(document.URL);
             },
-            set: function (argA) {},
+            set: function (value) {},
             configurable: true
           });
         } catch (domainError) {
@@ -752,7 +752,7 @@
             get: function () {
               return getHostFromProxyPrefixedURL(document.URL);
             },
-            set: function (argA) {},
+            set: function (value) {},
             configurable: true
           });
         } catch (domainError2) {
@@ -763,22 +763,22 @@
           Object.defineProperty(navigator, "___serviceWorker", {
             value: (() => {
               const blockedError = new DOMException("Service worker registration blocked by proxy", "NotAllowedError");
-              const neverPromise = new Promise((argA, argB) => {});
+              const neverPromise = new Promise((resolve, reject) => {});
               neverPromise.catch(() => {});
               const serviceWorkerStub = {
                 controller: null,
                 ready: neverPromise,
                 onmessage: null,
                 oncontrollerchange: null,
-                register: function (argA, argB) {
+                register: function (scriptURL, options) {
                   return Promise.reject(blockedError);
                 },
                 getRegistrations: function () {
                   return Promise.resolve([]);
                 },
-                addEventListener: function (argA, argB, argC) {},
-                removeEventListener: function (argA, argB, argC) {},
-                dispatchEvent: function (argA) {
+                addEventListener: function (eventType, listener, options) {},
+                removeEventListener: function (eventType, listener, options) {},
+                dispatchEvent: function (event) {
                   return true;
                 }
               };
@@ -827,9 +827,9 @@
         if (typeof window.fetch === "function") {
           var originalFetch = window.fetch;
           window.fetch = new Proxy(originalFetch, {
-            apply(argA, argB, argC) {
+            apply(callback, thisArg, args) {
               try {
-                let [input, init] = argC;
+                let [input, init] = args;
                 const referer = getRefererFromLocation(window.location.href, proxy_real_protocol, proxy_real_host);
                 const headers = init ? init.headers ? new Headers(init.headers) : new Headers() : new Headers();
                 headers.set("siteproxy-target-protocol", proxy_real_protocol);
@@ -848,39 +848,39 @@
                 } catch (error) {
                   requestInput = input;
                 }
-                argC[0] = requestInput;
+                args[0] = requestInput;
                 if (init) {
                   init.headers = headers;
                 } else {
-                  argC[1] = {
+                  args[1] = {
                     headers: headers
                   };
                 }
-                return Reflect.apply(argA, argB, argC);
+                return Reflect.apply(callback, thisArg, args);
               } catch (error) {
                 console.error("fetch trap error:", error);
-                if (argC[1]) {
-                  const headers = argC[1].headers ? new Headers(argC[1].headers) : new Headers();
+                if (args[1]) {
+                  const headers = args[1].headers ? new Headers(args[1].headers) : new Headers();
                   headers.set("siteproxy-target-protocol", proxy_real_protocol);
                   headers.set("siteproxy-target-host", proxy_real_host);
-                  argC[1].headers = headers;
+                  args[1].headers = headers;
                 } else {
-                  argC[1] = {
+                  args[1] = {
                     headers: new Headers()
                   };
-                  argC[1].headers.set("siteproxy-target-protocol", proxy_real_protocol);
-                  argC[1].headers.set("siteproxy-target-host", proxy_real_host);
+                  args[1].headers.set("siteproxy-target-protocol", proxy_real_protocol);
+                  args[1].headers.set("siteproxy-target-host", proxy_real_host);
                 }
-                return Reflect.apply(argA, argB, argC);
+                return Reflect.apply(callback, thisArg, args);
               }
             }
           });
         }
         var originalXhrOpen = XMLHttpRequest.prototype.open;
-        XMLHttpRequest.prototype.open = function (argA, argB, ...argC) {
+        XMLHttpRequest.prototype.open = function (method, url, ...args) {
           try {
-            argB = window.urlMeta.rewrite(argB);
-            originalXhrOpen.call(this, argA, argB, ...argC);
+            url = window.urlMeta.rewrite(url);
+            originalXhrOpen.call(this, method, url, ...args);
             this.setRequestHeader("siteproxy-target-protocol", proxy_real_protocol);
             this.setRequestHeader("siteproxy-target-host", proxy_real_host);
             const referer = getRefererFromLocation(window.location.href, proxy_real_protocol, proxy_real_host);
@@ -888,31 +888,31 @@
             this.setRequestHeader("siteproxy-window-location-pathname", window.___location.pathname);
           } catch (error) {
             console.error("XHR open trap error:", error);
-            originalXhrOpen.call(this, argA, argB, ...argC);
+            originalXhrOpen.call(this, method, url, ...args);
           }
         };
         if (typeof navigator.sendBeacon === "function") {
           var originalSendBeacon = navigator.sendBeacon;
-          navigator.sendBeacon = function (argA, ...argB) {
+          navigator.sendBeacon = function (url, ...data) {
             try {
-              return originalSendBeacon.call(navigator, window.urlMeta.rewrite(String(argA)), ...argB);
+              return originalSendBeacon.call(navigator, window.urlMeta.rewrite(String(url)), ...data);
             } catch (error) {
               console.error("sendBeacon trap error:", error);
-              return originalSendBeacon.call(navigator, argA, ...argB);
+              return originalSendBeacon.call(navigator, url, ...data);
             }
           };
         }
       })();
       (function () {
-        const isCloudflareBeacon = argA => argA && argA.nodeType === 1 && argA.tagName === "SCRIPT" && (argA.hasAttribute("data-cf-beacon") || (argA.getAttribute("src") || "").indexOf("static.cloudflareinsights.com") !== -1);
-        const removeNode = argA => {
+        const isCloudflareBeacon = node => node && node.nodeType === 1 && node.tagName === "SCRIPT" && (node.hasAttribute("data-cf-beacon") || (node.getAttribute("src") || "").indexOf("static.cloudflareinsights.com") !== -1);
+        const removeNode = node => {
           try {
-            argA.remove();
+            node.remove();
           } catch (error) {}
         };
         document.querySelectorAll("script[data-cf-beacon], script[src*=\"cloudflareinsights\"]").forEach(removeNode);
-        new MutationObserver(argA => {
-          for (const mutation of argA) {
+        new MutationObserver(mutations => {
+          for (const mutation of mutations) {
             for (const node of mutation.addedNodes) {
               if (isCloudflareBeacon(node)) {
                 removeNode(node);
@@ -934,7 +934,7 @@
           characterDataOldValue: true,
           attributeFilter: observedAttributes
         };
-        const rewriteStyleUrl = argA => String(argA).replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (fullMatch, argB, argC) => "url(" + argB + window.urlMeta.rewrite(argC.trim()) + argB + ")");
+        const rewriteStyleUrl = value => String(value).replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (fullMatch, quote, url) => "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")");
         const srcsetAttributes = ["srcset", "imagesrcset"];
         const rewriteAttributeValue = (name, value) => {
           const lowerName = String(name).toLowerCase();
@@ -949,7 +949,7 @@
             return window.urlMeta.rewrite(value);
           }
           const srcset = String(value);
-          const isBlank = argA => argA.trim() === "";
+          const isBlank = value => value.trim() === "";
           let result = "";
           let index = 0;
           while (index < srcset.length) {
@@ -1018,41 +1018,36 @@
           return element;
         };
         function debounce(fn, delay) {
-          const unusedHelpers = {
-            ycvnY: function (argA, argB, argC) {
-              return argA(argB, argC);
-            }
-          };
           let timer;
-          return (...argA) => {
+          return (...args) => {
             clearTimeout(timer);
-            timer = unusedHelpers.ycvnY(setTimeout, () => fn(...argA), delay);
+            timer = setTimeout(() => fn(...args), delay);
           };
         }
         var originalSetAttribute = Element.prototype.setAttribute;
         Element.prototype.setAttribute = new Proxy(originalSetAttribute, {
-          apply(argA, argB, argC) {
+          apply(callback, thisArg, args) {
             try {
-              let [attribute, value] = argC;
+              let [attribute, value] = args;
               if (observedAttributes.includes(attribute) && value) {
                 value = rewriteAttributeValue(attribute, value);
-                if (argB.tagName.toLowerCase() === "script" && argB.hasAttribute("integrity")) {
-                  argB.removeAttribute("integrity");
+                if (thisArg.tagName.toLowerCase() === "script" && thisArg.hasAttribute("integrity")) {
+                  thisArg.removeAttribute("integrity");
                 }
               }
-              argC[1] = value;
-              return Reflect.apply(argA, argB, argC);
+              args[1] = value;
+              return Reflect.apply(callback, thisArg, args);
             } catch (error) {
               console.error("setAttribute trap error:", error);
-              return originalSetAttribute.call(argB, attr, value);
+              return originalSetAttribute.call(thisArg, attr, value);
             }
           }
         });
         var innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
         if (innerHtmlDescriptor && innerHtmlDescriptor.set) {
           Object.defineProperty(Element.prototype, "innerHTML", {
-            set: function (argA) {
-              innerHtmlDescriptor.set.call(this, argA);
+            set: function (value) {
+              innerHtmlDescriptor.set.call(this, value);
               for (let child of this.children) {
                 traverseAndModifyNode(child);
               }
@@ -1065,8 +1060,8 @@
         var outerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML");
         if (outerHtmlDescriptor && outerHtmlDescriptor.set) {
           Object.defineProperty(Element.prototype, "outerHTML", {
-            set: function (argA) {
-              outerHtmlDescriptor.set.call(this, argA);
+            set: function (value) {
+              outerHtmlDescriptor.set.call(this, value);
             },
             get: outerHtmlDescriptor.get,
             configurable: true,
@@ -1088,72 +1083,61 @@
           return originalInsertAdjacentHTML.call(this, position, rewrittenHtml);
         };
         function createObserver(callback) {
-          const helpers = {
-            equals: function (argA, argB) {
-              return argA === argB;
-            },
-            callArgA: function (argA, argB, argC) {
-              return argA(argB, argC);
-            },
-            stringConstant: "src",
-            stringConstant2: "integrity",
-            stringConstant3: "childList"
-          };
-          return debounce((argA, argB) => {
-            argB.disconnect();
-            argA.forEach(mutation => {
-              if (helpers.equals(mutation.type, "attributes") && observedAttributes.includes(mutation.attributeName)) {
+          return debounce((mutations, observer) => {
+            observer.disconnect();
+            mutations.forEach(mutation => {
+              if (mutation.type === "attributes" && observedAttributes.includes(mutation.attributeName)) {
                 let attributeValue = mutation.target.getAttribute(mutation.attributeName);
-                let rewrittenValue = helpers.callArgA(rewriteAttributeValue, mutation.attributeName, attributeValue);
+                let rewrittenValue = rewriteAttributeValue(mutation.attributeName, attributeValue);
                 if (rewrittenValue !== attributeValue) {
                   mutation.target.setAttribute(mutation.attributeName, rewrittenValue);
                 }
-                if (mutation.attributeName === helpers.stringConstant && mutation.target.tagName.toLowerCase() === "script") {
-                  mutation.target.removeAttribute(helpers.stringConstant2);
+                if (mutation.attributeName === "src" && mutation.target.tagName.toLowerCase() === "script") {
+                  mutation.target.removeAttribute("integrity");
                 }
-              } else if (helpers.equals(mutation.type, helpers.stringConstant3)) {
+              } else if (mutation.type === "childList") {
                 mutation.addedNodes.forEach(node => traverseAndModifyNode(node));
               }
             });
-            argB.observe(callback, observerOptions);
+            observer.observe(callback, observerOptions);
           }, 10);
         }
         window.debouncedAttributeChanged = createObserver(document.documentElement);
-        function traverseAndModifyNode(argA) {
-          if (argA._traversed) {
+        function traverseAndModifyNode(node) {
+          if (node._traversed) {
             return;
           }
-          argA._traversed = true;
-          argA.childNodes.forEach(traverseAndModifyNode);
-          if (argA.nodeType === Node.ELEMENT_NODE) {
+          node._traversed = true;
+          node.childNodes.forEach(traverseAndModifyNode);
+          if (node.nodeType === Node.ELEMENT_NODE) {
             observedAttributes.forEach(attribute => {
-              if (argA.hasAttribute(attribute)) {
-                let value = argA.getAttribute(attribute);
+              if (node.hasAttribute(attribute)) {
+                let value = node.getAttribute(attribute);
                 let rewritten = rewriteAttributeValue(attribute, value);
                 if (rewritten !== value) {
-                  argA.setAttribute(attribute, rewritten);
+                  node.setAttribute(attribute, rewritten);
                 }
-                if (attribute === "src" && argA.tagName.toLowerCase() === "script") {
-                  argA.removeAttribute("integrity");
-                }
-              }
-            });
-          }
-          if (argA.tagName && argA.tagName.toLowerCase() === "iframe" && !argA._loadListenerAdded) {
-            argA._loadListenerAdded = true;
-            argA.addEventListener("load", () => {
-              if (argA.contentDocument && !argA.contentDocument._observerSet) {
-                argA.contentDocument._observerSet = true;
-                traverseAndModifyNode(argA.contentDocument);
-                if (argA.contentDocument.documentElement) {
-                  let observer = new MutationObserver(createObserver(argA.contentDocument.documentElement));
-                  observer.observe(argA.contentDocument.documentElement, observerOptions);
+                if (attribute === "src" && node.tagName.toLowerCase() === "script") {
+                  node.removeAttribute("integrity");
                 }
               }
             });
           }
-          if (argA.tagName && argA.tagName.toLowerCase() === "iframe") {
-            const contentDocument = argA.contentDocument;
+          if (node.tagName && node.tagName.toLowerCase() === "iframe" && !node._loadListenerAdded) {
+            node._loadListenerAdded = true;
+            node.addEventListener("load", () => {
+              if (node.contentDocument && !node.contentDocument._observerSet) {
+                node.contentDocument._observerSet = true;
+                traverseAndModifyNode(node.contentDocument);
+                if (node.contentDocument.documentElement) {
+                  let observer = new MutationObserver(createObserver(node.contentDocument.documentElement));
+                  observer.observe(node.contentDocument.documentElement, observerOptions);
+                }
+              }
+            });
+          }
+          if (node.tagName && node.tagName.toLowerCase() === "iframe") {
+            const contentDocument = node.contentDocument;
             if (contentDocument && !contentDocument._observerSet) {
               contentDocument._observerSet = true;
               traverseAndModifyNode(contentDocument);
@@ -1186,25 +1170,15 @@
           console.log("[siteproxy] Service worker supported, checking registrations");
           var serviceWorkerRegistrations;
           navigator.serviceWorker.getRegistrations().then(function (registrations) {
-            const helpers = {
-              icdtn: "siteproxy_service_worker.js",
-              stringConstant: "!!! proxy service worker already registered.",
-              callArgA: function (argA) {
-                return argA();
-              },
-              stringConstant2: "siteproxy_service_worker registration successful with scope: ",
-              stringConstant3: "protocol:",
-              stringConstant4: "host:"
-            };
             serviceWorkerRegistrations = registrations;
             console.log("[siteproxy] Number of registrations:", serviceWorkerRegistrations.length);
-            var hasRegistration = serviceWorkerRegistrations.some(function (argA) {
-              if (argA.active && argA.active.scriptURL.includes(helpers.icdtn)) {
-                console.log(helpers.stringConstant);
-                window.proxy_worker_registration = argA;
-                helpers.callArgA(postCurrentLocation);
+            var hasRegistration = serviceWorkerRegistrations.some(function (registration) {
+              if (registration.active && registration.active.scriptURL.includes("siteproxy_service_worker.js")) {
+                console.log("!!! proxy service worker already registered.");
+                window.proxy_worker_registration = registration;
+                postCurrentLocation();
                 try {
-                  argA.update();
+                  registration.update();
                 } catch (error) {}
                 return true;
               }
@@ -1225,16 +1199,23 @@
               });
               const serviceWorkerPrefix = config_token_prefix.endsWith("/") ? config_token_prefix : config_token_prefix + "/";
               const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-              navigator.serviceWorker.register(serviceWorkerPath + "?proxy_real_protocol=" + encodeURIComponent(proxy_real_protocol) + "&proxy_real_host=" + encodeURIComponent(proxy_real_host) + "&v=4").then(function (argA) {
-                console.log(helpers.stringConstant2, argA.scope, helpers.stringConstant3, proxy_real_protocol, helpers.stringConstant4, proxy_real_host);
-                window.proxy_worker_registration = argA;
+              navigator.serviceWorker.register(serviceWorkerPath + "?proxy_real_protocol=" + encodeURIComponent(proxy_real_protocol) + "&proxy_real_host=" + encodeURIComponent(proxy_real_host) + "&v=4").then(function (registration) {
+                console.log(
+                  "siteproxy_service_worker registration successful with scope: ",
+                  registration.scope,
+                  "protocol:",
+                  proxy_real_protocol,
+                  "host:",
+                  proxy_real_host
+                );
+                window.proxy_worker_registration = registration;
                 postCurrentLocation();
-              }, function (argA) {
-                console.error("siteproxy_service_worker registration failed: ", argA);
+              }, function (error) {
+                console.error("siteproxy_service_worker registration failed: ", error);
               });
             }
-          }).catch(function (argA) {
-            console.error("SW get reg error:", argA);
+          }).catch(function (error) {
+            console.error("SW get reg error:", error);
           });
         }
       })();
@@ -1369,8 +1350,8 @@
         document.cookie = "proxy_real_protocol=" + proxy_real_protocol + "; path=/; max-age=3600";
       })();
       (function () {
-        function delay(argA) {
-          return new Promise(resolve => setTimeout(resolve, argA));
+        function delay(milliseconds) {
+          return new Promise(resolve => setTimeout(resolve, milliseconds));
         }
         window.delay = delay;
         function showTopBar() {
@@ -1415,11 +1396,6 @@
         }
         if (window.___location.pathname.includes("github.com")) {
           setTimeout(() => {
-            const helpers = {
-              OtBjs: function (argA, argB, argC) {
-                return argA(argB, argC);
-              }
-            };
             var form = document.querySelector("form");
             if (form) {
               form.addEventListener("submit", function (event) {
@@ -1428,14 +1404,14 @@
                 const formMethod = event.target.method || "POST";
                 const formData = new FormData(event.target);
                 let headers = {};
-                helpers.OtBjs(fetch, formAction, {
+                fetch(formAction, {
                   method: formMethod,
                   body: formData,
                   headers: headers
-                }).then(argA => {
-                  window.location.href = argA.url;
-                }).catch(argA => {
-                  console.error("Error in form submission fetch", argA);
+                }).then(response => {
+                  window.location.href = response.url;
+                }).catch(error => {
+                  console.error("Error in form submission fetch", error);
                 });
               });
             }
@@ -1521,8 +1497,8 @@
           }
         });
         window.siteproxyAttributeChanged = window.debouncedAttributeChanged;
-        window.removeProxyPrefix = argA => window.urlMeta.unrewrite(argA);
-        window.siteproxyRegReplacement = argA => window.urlMeta.rewrite(argA);
+        window.removeProxyPrefix = url => window.urlMeta.unrewrite(url);
+        window.siteproxyRegReplacement = url => window.urlMeta.rewrite(url);
       })();
     } catch (error) {
       console.error("siteproxy injection error", error, error && error.stack, "typeof:", typeof error);

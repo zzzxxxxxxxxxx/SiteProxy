@@ -46,33 +46,33 @@ let decodeProxiedUrl = input => {
   input = input.replace(/document.___requestStorageAccessFor/g, "document.requestStorageAccessFor");
   return input;
 };
-self.addEventListener("message", argA => {
-  if (argA.data.type === "PROXY_CUR_LOCATION") {
-    if (argA.data.data.protocol !== "undefined" && argA.data.data.host !== "undefined" && (argA.data.data.protocol !== self.proxy_target_protocol || argA.data.data.host !== self.proxy_target_host)) {
-      self.proxy_target_protocol = argA.data.data.protocol;
-      self.proxy_target_host = argA.data.data.host;
+self.addEventListener("message", event => {
+  if (event.data.type === "PROXY_CUR_LOCATION") {
+    if (event.data.data.protocol !== "undefined" && event.data.data.host !== "undefined" && (event.data.data.protocol !== self.proxy_target_protocol || event.data.data.host !== self.proxy_target_host)) {
+      self.proxy_target_protocol = event.data.data.protocol;
+      self.proxy_target_host = event.data.data.host;
     }
-  } else if (argA.data.type === "PROXY_URL_HOST_MAP") {
-    hostMap[argA.data.data.pathname] = {
-      real_protocol: argA.data.data.real_protocol,
-      real_host: argA.data.data.real_host,
+  } else if (event.data.type === "PROXY_URL_HOST_MAP") {
+    hostMap[event.data.data.pathname] = {
+      real_protocol: event.data.data.real_protocol,
+      real_host: event.data.data.real_host,
       lasttime: Date.now()
     };
   }
 });
-self.addEventListener("install", argA => {
+self.addEventListener("install", event => {
   self.skipWaiting();
 });
-self.addEventListener("activate", argA => {
-  argA.waitUntil(self.clients.claim());
+self.addEventListener("activate", event => {
+  event.waitUntil(self.clients.claim());
 });
 const SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);
-function hasSiteProxyHeader(argA) {
-  if (argA.byteLength < SITEPROXY_HEADER.length) {
+function hasSiteProxyHeader(payload) {
+  if (payload.byteLength < SITEPROXY_HEADER.length) {
     return false;
   }
   for (let index = 0; index < SITEPROXY_HEADER.length; index++) {
-    if (argA[index] !== SITEPROXY_HEADER[index]) {
+    if (payload[index] !== SITEPROXY_HEADER[index]) {
       return false;
     }
   }
@@ -137,9 +137,9 @@ async function decodeOversizedHeaders(response) {
     headers: headers
   });
 }
-self.addEventListener("fetch", argA => {
-  argA.respondWith((async () => {
-    const requestUrl = new URL(argA.request.url);
+self.addEventListener("fetch", event => {
+  event.respondWith((async () => {
+    const requestUrl = new URL(event.request.url);
     if (requestUrl.hostname === "static.cloudflareinsights.com") {
       return new Response("", {
         status: 200,
@@ -151,8 +151,8 @@ self.addEventListener("fetch", argA => {
     let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;
     let targetHost = self.proxy_target_host || proxy_real_host;
     let hostMatch = null;
-    if (argA.clientId) {
-      hostMatch = await self.clients.get(argA.clientId);
+    if (event.clientId) {
+      hostMatch = await self.clients.get(event.clientId);
     }
     if (hostMatch && hostMatch.url && hostMatch.url.startsWith(proxy_url_prefix)) {
       const mappedUrl = stripProxyPrefix(hostMatch.url);
@@ -161,7 +161,7 @@ self.addEventListener("fetch", argA => {
         targetHost = mappedUrl.host;
       }
     } else {
-      const referer = argA.request.headers.get("referer");
+      const referer = event.request.headers.get("referer");
       if (referer) {
         const unproxiedReferer = stripProxyPrefix(referer);
         if (unproxiedReferer) {
@@ -171,8 +171,8 @@ self.addEventListener("fetch", argA => {
       }
     }
     let targetOrigin = targetProtocol + "://" + targetHost;
-    let targetUrl = argA.request.url;
-    let headers = new Headers(argA.request.headers);
+    let targetUrl = event.request.url;
+    let headers = new Headers(event.request.headers);
     headers.set("siteproxy-newreferer", targetOrigin);
     headers.set("siteproxy-sw", "1");
     let decodedSearch = decodeProxiedUrl(requestUrl.search);
@@ -195,14 +195,14 @@ self.addEventListener("fetch", argA => {
       }
     }
     const requestInit = {
-      method: argA.request.method,
+      method: event.request.method,
       headers: headers,
       mode: "cors",
       credentials: "include",
-      redirect: argA.request.redirect
+      redirect: event.request.redirect
     };
-    if (["POST", "PUT", "PATCH"].includes(argA.request.method.toUpperCase())) {
-      const clonedRequest = argA.request.clone();
+    if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {
+      const clonedRequest = event.request.clone();
       const contentType = clonedRequest.headers.get("Content-Type");
       const contentEncoding = clonedRequest.headers.get("Content-Encoding");
       if (!contentEncoding && contentType && (contentType.includes("json") || contentType.includes("text") || contentType.includes("form"))) {

@@ -9,12 +9,8 @@ import { createRequire } from "module";
 function isNodeEnvironment() {
   if (typeof globalThis.addEventListener !== "undefined") {
     return false;
-  } else {
-    if (typeof process !== "undefined" && process.versions) {
-      process.versions.node;
-    }
-    return true;
   }
+  return true;
 }
 // Cached config object; in Node it is loaded once from ./config.json.
 var appConfig;
@@ -43,11 +39,10 @@ function loadConfig(onConfig) {
       token_prefix: "/user22334455/",
       local_listen_port: 5006
     };
-    console.log("Configuration loaded:", appConfig);
+    console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
     appConfig = normalizeConfig(appConfig);
     onConfig(appConfig);
   } else {
-    console.log("node environment!");
     let moduleUrl;
     if (import.meta?.url) {
       moduleUrl = import.meta.url;
@@ -60,7 +55,7 @@ function loadConfig(onConfig) {
     try {
       let configText = nodeRequire.readFileSync("./config.json", "utf8");
       appConfig = JSON.parse(configText);
-      console.log("Configuration loaded:", appConfig);
+      console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
       appConfig = normalizeConfig(appConfig);
       onConfig(appConfig);
     } catch (error) {
