@@ -9,15 +9,27 @@
 - 仓库历史从 `v2.3.0` 开始，历史里只有各个版本的混淆 bundle；npm 上没有 `siteproxy` 包。
 - 因此无法恢复原始变量名、注释、TypeScript 类型、模块边界和原始文件结构。
 
-## 文件
+## 代码结构
 
 | 文件 | 行数 | 说明 |
 | --- | --- | --- |
-| `server.mjs` | 约 4586 | Node 服务端，对应 `bundle.mjs`，保留 `export default` 和 Hono 服务端启动逻辑 |
-| `client.js` | 约 1561 | 注入到被代理页面的客户端脚本，对应 `/siteproxy-response-injected.js` |
-| `service-worker.js` | 约 345 | 浏览器 Service Worker，对应 `/siteproxy_service_worker.js` |
+| `bundle.mjs` | 1 | Node/Worker 入口，re-export `src/index.mjs` |
+| `src/index.mjs` | 约 60 | 创建 Hono、注册中间件、Node 启动、`export default` |
+| `src/config.mjs` | 约 100 | 环境判断、配置加载、登录/特殊站点判断 |
+| `src/hono/framework.mjs` | 约 1425 | Hono 请求/响应、Context、路由 |
+| `src/hono/node-server.mjs` | 约 655 | `@hono/node-server` 适配器 |
+| `src/rewrite.mjs` | 约 430 | HTML/JS/CSS 重写 |
+| `src/response.mjs` | 约 445 | 响应体、压缩、重定向、超大头 |
+| `src/cookies.mjs` | 约 155 | Cookie/Header 工具 |
+| `src/middleware.mjs` | 约 395 | 代理中间件、Service Worker、首页、normalize |
+| `src/embedded/*.mjs` | 生成 | 主页/client/SW 字符串，由 `npm run sync-sources` 生成 |
+| `deobfuscated/client.js` | 约 1520 | 客户端源码 |
+| `deobfuscated/service-worker.js` | 约 310 | Service Worker 源码 |
+| `deobfuscated/server.mjs` | 1 | 兼容入口，re-export `../src/index.mjs` |
 
-服务端文件里仍然嵌着原始混淆版 client 和 service worker 的字符串；上面两个单独文件是它们各自反混淆后的版本。服务端当前运行时仍会返回原始混淆版，除非手动替换嵌入字符串并测试。
+`src/embedded` 和 `build/cf_page/src` 是生成副本；编辑源码后运行 `npm run sync-sources`。`build/worker.js` 通过 `../src/index.mjs` 引用源码，`build/cf_page/_worker.js` 通过同目录的 `./src` 副本引用；两者都是薄入口，Wrangler/Pages 部署时会打包相对导入。
+
+第 30 轮把原来的单文件拆成上述模块。`src/hono/framework.mjs` 仍是较大的 Hono 内核（约 1400 行），如果还要继续拆，可以按 `HonoBase`/路由再分。早期段落里的 `server.mjs` 指拆分前的单文件。
 
 `server.mjs` 对 16 个能确定语义的顶层名字做了重命名，例如 `_0x374304` -> `defineProperty`、`_0x288f34` -> `exportGetters`、`_0x487c60` -> `nodeServerExports`、`_0x1ad5bf` -> `RequestError`、`_0x1ed26a` -> `createAdaptorServer`、`_0x513ccf` -> `getRequestListener`、`_0xe1319b` -> `serveNodeServer`、`_0x4b8fc1` -> `honoApp`、`_0x4ae65a` -> `workerEntry`。
 
