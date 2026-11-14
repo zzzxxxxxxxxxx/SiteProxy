@@ -120,6 +120,14 @@
 
 当前文件里已经不含 RSA 私钥，但**旧提交历史里仍然有**；如果仓库曾经公开，必须轮换密钥并清理历史。已经安装旧 Service Worker 的浏览器需要重新加载页面，让新的 Service Worker 接管。
 
+## 内置主页
+
+- `/{token}/` 和 `/{token}` 现在直接返回内置主页，HTTP 200，不再 302 到 `www.netptop.com`。
+- 主页 HTML 从 `index_www.netptop.com.html` 嵌入 `server.mjs`，CSS、SVG 和脚本都内联；没有外部 `<script src>`、`<link rel=stylesheet>` 或 `<img src>` 资源。页面里的外站链接只是用户导航，不是加载依赖。
+- 删除了 `getDefaultHomeUrl` 及 `https/www.netptop.com` 回退；旧的默认主页跳转现在指向 `/{token}/`。
+
+验证结果：`GET /user22334455/` 返回 200、`text/html; charset=UTF-8`、15970 字节；`GET /user22334455` 和 `HEAD` 同样返回 200；普通代理 GET 仍为 200，错误 token 仍为 404。
+
 ## 生成方式
 
 1. 用 Babel 解析混淆 bundle，定位字符串数组、解码函数和数组轮转 IIFE。
