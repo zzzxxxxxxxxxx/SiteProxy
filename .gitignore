@@ -8,6 +8,3 @@ yarn.lock
 .history
 .umirc.local.js
 .now
-
-/bundle.mjs
-/worker.js
