@@ -12,3 +12,7 @@ yarn.lock
 .idea/
 .tools/
 .npm-cache/
+
+.wrangler/
+.dev.vars
+.env
