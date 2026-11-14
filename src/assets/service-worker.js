@@ -205,11 +205,16 @@ self.addEventListener("fetch", (event) => {
                     }
                 }
             }
+            const targetOrigin = new URL(targetUrl).origin;
+            let requestMode = targetOrigin === self.location.origin ? "same-origin" : event.request.mode;
+            if (requestMode === "navigate") {
+                requestMode = "same-origin";
+            }
             const requestInit = {
                 method: event.request.method,
                 headers: headers,
-                mode: "cors",
-                credentials: "include",
+                mode: requestMode,
+                credentials: event.request.credentials,
                 redirect: event.request.redirect
             };
             if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {
