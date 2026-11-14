@@ -8,3 +8,7 @@ yarn.lock
 .history
 .umirc.local.js
 .now
+.vscode/
+.idea/
+.tools/
+.npm-cache/
