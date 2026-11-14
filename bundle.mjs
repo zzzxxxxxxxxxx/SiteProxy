@@ -2083,7 +2083,6 @@ function isNodeEnvironment() {
   return true;
 }
 var appConfig;
-var isNode = isNodeEnvironment;
 function normalizeConfig(config) {
   if (config.token_prefix === "/" || config.token_prefix === "//" || config.token_prefix === "") {
     config.token_prefix = "/default/";
@@ -2092,7 +2091,7 @@ function normalizeConfig(config) {
   return config;
 }
 function loadConfig(onConfig) {
-  if (!isNode()) {
+  if (!isNodeEnvironment()) {
     appConfig = {
       proxy_url: "http://localhost:5006",
       token_prefix: "/user22334455/",
@@ -2128,7 +2127,7 @@ function loadConfig(onConfig) {
   }
 }
 function getConfig() {
-  if (isNode()) {
+  if (isNodeEnvironment()) {
     if (appConfig === void 0) {
       return {
         proxy_url: globalThis.proxy_url || "http://localhost:5006",
@@ -5385,13 +5384,18 @@ async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript,
 }
 
 // src/proxy/request.mjs
+function cookiePathForTarget(tokenPrefix, protocol, host) {
+  let path = tokenPrefix.endsWith("/") ? tokenPrefix : tokenPrefix + "/";
+  path += protocol + "/" + host + "/";
+  return path.startsWith("/") ? path : "/" + path;
+}
 var proxyRequestMiddleware = async (context, next, options = {}) => {
-  let getConfigFn = options.getConfig || getConfig;
-  let isSpecialSiteFn = options.need2beFiltered || isSpecialSite;
-  let parseProtocolHostFn = options.pathname2protocol_host || parseProtocolHost;
-  let buildProxyResponseFn = options.responseModification || buildProxyResponse;
-  let fetchFn = options.fetch || fetch;
-  let config = getConfigFn();
+  let configProvider = options.getConfig || getConfig;
+  let specialSiteFilter = options.need2beFiltered || isSpecialSite;
+  let protocolHostParser = options.pathname2protocol_host || parseProtocolHost;
+  let responseBuilder = options.responseModification || buildProxyResponse;
+  let fetchImpl = options.fetch || fetch;
+  let config = configProvider();
   let { req } = context;
   let tokenPrefix = config.token_prefix;
   let proxyPrefix = config.proxy_url + tokenPrefix;
@@ -5399,7 +5403,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   if (proxyHost.indexOf(":") !== -1) {
     proxyHost = proxyHost.substring(0, proxyHost.indexOf(":"));
   }
-  if (isSpecialSiteFn(req.extractedUrl)) {
+  if (specialSiteFilter(req.extractedUrl)) {
     return next();
   }
   let requestUrl = new URL(req.extractedUrl);
@@ -5430,7 +5434,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     return next();
   }
   let pathAfterPrefix = requestUrl.pathname.substring(tokenPrefix.length);
-  let { protocol: targetProtocol, host: targetHost } = parseProtocolHostFn(pathAfterPrefix);
+  let { protocol: targetProtocol, host: targetHost } = protocolHostParser(pathAfterPrefix);
   let cookieValues2 = parseCookieHeader(req.raw.headers.cookie || "");
   if (!targetProtocol || !targetHost) {
     targetProtocol = cookieValues2.proxy_real_protocol;
@@ -5456,7 +5460,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     let optionsHeaders = new Headers(context.req.raw.headers);
     stripProxyHeaders(optionsHeaders);
     optionsHeaders.set("host", targetHost);
-    let optionsResponse = await fetchFn(optionsUrl, {
+    let optionsResponse = await fetchImpl(optionsUrl, {
       method: "OPTIONS",
       headers: optionsHeaders,
       redirect: "manual"
@@ -5466,7 +5470,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   }
   req.proxy_real_host = targetHost;
   let buildForwardHeaders = async (requestHeaders, protocolParam, hostParam) => {
-    let activeConfig = getConfigFn();
+    let activeConfig = configProvider();
     let proxyBase = activeConfig.proxy_url + activeConfig.token_prefix;
     let headerObject = {};
     requestHeaders.forEach((headerValue, headerName) => {
@@ -5577,14 +5581,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         setCookieValues.push(headerValue2);
       }
     });
-    let cookiePath = tokenPrefix;
-    if (!cookiePath.endsWith("/")) {
-      cookiePath += "/";
-    }
-    cookiePath += targetProtocol + "/" + targetHost + "/";
-    if (!cookiePath.startsWith("/")) {
-      cookiePath = "/" + cookiePath;
-    }
+    let cookiePath = cookiePathForTarget(tokenPrefix, targetProtocol, targetHost);
     setCookieValues.forEach((setCookie) => {
       setCookie.split(/,(?!(?:\s+[0-9]{2}))/).forEach((cookie) => {
         if (isMalformedCookie(cookie)) {
@@ -5604,13 +5601,9 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     console.error("Error in proxyHeaderProcess:", headerError);
     if (headerError.type === "header_too_large") {
       let errorHeaders = new Headers();
-      let cookiePath2 = tokenPrefix;
-      if (!cookiePath2.endsWith("/")) {
-        cookiePath2 += "/";
-      }
-      cookiePath2 += targetProtocol + "/" + targetHost + "/";
+      let cookiePath = cookiePathForTarget(tokenPrefix, targetProtocol, targetHost);
       headerError.expireCookies.forEach((expireCookie) => {
-        let cookieVariants = buildCookieVariants(expireCookie, proxyHost, cookiePath2);
+        let cookieVariants = buildCookieVariants(expireCookie, proxyHost, cookiePath);
         for (let cookieVariant of cookieVariants) {
           errorHeaders.append("Set-Cookie", cookieVariant);
         }
@@ -5643,7 +5636,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   let proxyResponse;
   try {
     console.log("Fetching real website:", targetUrl);
-    proxyResponse = await fetchFn(targetUrl, {
+    proxyResponse = await fetchImpl(targetUrl, {
       method: context.req.method,
       headers: forwardHeaders,
       body,
@@ -5666,7 +5659,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   }
   let oversizedHeaders2 = context.req.raw.headers.get("siteproxy-sw") === "1" ? {} : null;
   let newResHeaders = await processResponseHeaders(proxyResponse.headers, oversizedHeaders2);
-  context.res = await buildProxyResponseFn({
+  context.res = await responseBuilder({
     proxyResponse,
     newResHeaders,
     req,

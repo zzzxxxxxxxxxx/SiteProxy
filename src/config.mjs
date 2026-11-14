@@ -14,7 +14,6 @@ function isNodeEnvironment() {
 }
 // Cached config object; in Node it is loaded once from ./config.json.
 var appConfig;
-var isNode = isNodeEnvironment;
 
 /**
  * Reject empty/root tokens and replace them with a deterministic default. This
@@ -33,7 +32,7 @@ function normalizeConfig(config) {
  * filesystem access.
  */
 function loadConfig(onConfig) {
-    if (!isNode()) {
+    if (!isNodeEnvironment()) {
         appConfig = {
             proxy_url: "http://localhost:5006",
             token_prefix: "/user22334455/",
@@ -70,7 +69,7 @@ function loadConfig(onConfig) {
 }
 /** Return the cached config, or a conservative default when not loaded yet. */
 function getConfig() {
-    if (isNode()) {
+    if (isNodeEnvironment()) {
         if (appConfig === undefined) {
             return {
                 proxy_url: globalThis.proxy_url || "http://localhost:5006",
