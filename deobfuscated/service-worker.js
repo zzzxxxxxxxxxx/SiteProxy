@@ -9,70 +9,6 @@ const proxy_real_protocol = "https";
 const proxy_real_host = "example.com";
 const config_proxy_url = "http://localhost:5006";
 const config_token_prefix = "/user22334455/";
-const rsaPublicKey = "-----BEGIN PUBLIC KEY-----MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwEJP4gVNBL/GHwMP6o4CSWsQeT22KLYDgJqlVXrUKw78iPI/t/a7kom235C6/sHEhC40oLLjdczIINLGs0gLicwDnXNhOEu3RfpJFg4SOomjIEpXPYIC4pdTi/2dRHFqWwU9u3FUUxX261VfDabUD9ab5kgyhqMNTwIN86TdsZUG6Lz9K/Bv6H+55wkE+5pTj/w0IigZCS1UmwUWLF81mXQ4fw3p86qzGrRbB+ri4gEHUTIol+NPJB22SN+Q4PD91LfOW/P5X0mg7SuHJTBoELhGKwqVnWlpz4V158BLakdmedo63zS+LsmxL2OgjFecpclIgb1jyX5ic84EUjHviwIDAQAB-----END PUBLIC KEY-----";
-function charsToBytes(text) {
-  const buffer = new ArrayBuffer(text.length);
-  const bytes = new Uint8Array(buffer);
-  for (let index = 0, length = text.length; index < length; index++) {
-    bytes[index] = text.charCodeAt(index);
-  }
-  return buffer;
-}
-async function importRsaPublicKey(publicKey) {
-  const beginMarker = "-----BEGIN PUBLIC KEY-----";
-  const endMarker = "-----END PUBLIC KEY-----";
-  let keyBody = publicKey.replace(beginMarker, "").replace(endMarker, "");
-  const der = atob(keyBody.trim());
-  const buffer = charsToBytes(der);
-  return await self.crypto.subtle.importKey("spki", buffer, {
-    name: "RSA-OAEP",
-    hash: "SHA-256"
-  }, true, ["encrypt"]);
-}
-async function rsaEncrypt(text) {
-  const cryptoKey = await importRsaPublicKey(rsaPublicKey);
-  const encoder = new TextEncoder();
-  const data = encoder.encode(text);
-  const encrypted = await self.crypto.subtle.encrypt({
-    name: "RSA-OAEP"
-  }, cryptoKey, data);
-  const encryptedBytes = new Uint8Array(encrypted);
-  return arrayBufferToBase64(encryptedBytes);
-}
-function arrayBufferToBase64(buffer) {
-  const binary = String.fromCharCode.apply(null, buffer);
-  const base64 = btoa(binary);
-  return base64;
-}
-async function generateAesKey() {
-  const cryptoKey = await self.crypto.subtle.generateKey({
-    name: "AES-CBC",
-    length: 256
-  }, true, ["encrypt", "decrypt"]);
-  const rawKey = await self.crypto.subtle.exportKey("raw", cryptoKey);
-  const base64Key = bytesToBase64(new Uint8Array(rawKey));
-  return {
-    key: cryptoKey,
-    base64Key: base64Key
-  };
-}
-async function aesEncrypt(text, cryptoKey) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(text);
-  const iv = self.crypto.getRandomValues(new Uint8Array(16));
-  const encrypted = await self.crypto.subtle.encrypt({
-    name: "AES-CBC",
-    iv: iv
-  }, cryptoKey, data);
-  const result = new Uint8Array(iv.length + encrypted.byteLength);
-  result.set(iv);
-  result.set(new Uint8Array(encrypted), iv.length);
-  return bytesToBase64(result);
-}
-function bytesToBase64(bytes) {
-  const binary = String.fromCharCode.apply(null, bytes);
-  return btoa(binary);
-}
 var hostMap = {};
 function stripProxyPrefix(url) {
   if (!url.startsWith(proxy_url_prefix)) {
@@ -258,18 +194,6 @@ self.addEventListener("fetch", argA => {
         }
       }
     }
-    const authorization = headers.get("authorization");
-    if (authorization && authorization.startsWith("Basic ")) {
-      const {
-        key: aesKey,
-        base64Key: aesKey2
-      } = await generateAesKey();
-      let encryptedKey = await rsaEncrypt(aesKey2);
-      headers.set("siteproxy-encrypt-aes-base64key", encryptedKey);
-      let encryptedAuth = await aesEncrypt(authorization, aesKey);
-      headers.set("siteproxy-encrypt-aes-authorization", encryptedAuth);
-      headers.delete("authorization");
-    }
     const requestInit = {
       method: argA.request.method,
       headers: headers,
@@ -285,20 +209,6 @@ self.addEventListener("fetch", argA => {
         let bodyText = await clonedRequest.text();
         bodyText = decodeProxiedUrl(bodyText);
         requestInit.body = bodyText;
-        if (/password/i.test(bodyText)) {
-          let encryptedBody;
-          let bodyAesKey;
-          if (!requestInit.headers["siteproxy-encrypt-aes-base64key"]) {
-            ({
-              key: encryptedBody,
-              base64Key: bodyAesKey
-            } = await generateAesKey());
-            let encryptedBody2 = await rsaEncrypt(bodyAesKey);
-            requestInit.headers.set("siteproxy-encrypt-aes-base64key", encryptedBody2);
-          }
-          requestInit.body = await aesEncrypt(bodyText, encryptedBody);
-          requestInit.headers.set("siteproxy-encrypted-body", "yes");
-        }
       } else {
         let bodyBuffer = await clonedRequest.arrayBuffer();
         requestInit.body = bodyBuffer;

@@ -694,7 +694,6 @@ var parseBody = async (request, options = Object.create(null)) => {
     all = false,
     dot = false
   } = options;
-  let contentType = (request instanceof HonoRequest ? request.raw.headers : request.headers).get("Content-Type");
   if (contentType?.startsWith("multipart/form-data") || contentType?.startsWith("application/x-www-form-urlencoded")) {
     return parseFormData(request, {
       all: all,
@@ -2605,7 +2604,6 @@ function replaceHtmlCharset(htmlText, charset = "utf-8") {
   return result;
 }
 function replaceHeaderCharset(headers, charset) {
-  let contentType = headers.get("content-type");
   if (contentType) {
     let rewritten = contentType.replace(/charset\s*=\s*[^;]+/i, "charset=" + charset);
     if (rewritten === contentType) {
@@ -3053,104 +3051,6 @@ function parseProtocolHost(path) {
     host: host
   };
 }
-var isNodePlatform = isNodeEnvironment;
-var cryptoModule;
-var useNodeCrypto = isNodePlatform();
-if (useNodeCrypto) {
-  import("crypto").then(argA => cryptoModule = argA);
-}
-var rsaPrivateKey = function () {
-  let keyPart1 = ["iEOxZMWp", "tVcuffa6", "Ax5EnTWT", "q2uAC2o6", "Wi7wK2py", "zJaWo3hD", "00mGBULf", "nTUIVNfJ", "aq1zyL4g", "BKmiQKFu", "PEiEDw/i", "zNj7JYDP", "PFRHVZii", "HtfnlBZo", "89am9CFB", "RgkKuIQj", "xcF7Sv+U", "NU81bn5h", "gzHlkM45", "mN7KnfKo", "74imLUz6", "2sPIO+kO", "NpZ57B30", "BU5mbn6q", "nm8j2fKe", "BponkJZa", "XH3cWwqN", "XGJ91XYw", "0THkJZ29", "XgTpjnVk", "uutlo1A5", "vx6T/KF1", "OG0682Wk", "jRN1bLMr", "4qivt9GO", "oMubLiXL", "rijfpFBw", "6x5pJOpy", "n/LFaNXG", "9SkTeENz", "FbC8BzKg", "/2oOsQRv", "NuccY/ZR", "L60BEq50", "9rQ0cjMX", "uAu+6Rv1", "1Of0XHua", "QFCsJbyI", "h8wDhWgJ", "7WK4TtBW", "a2NgOY77", "ojnbivFr", "Wxvywbk8", "Jgr+/lwr", "rNxWFvkY", "ZzxjjkpF", "ieGMthnW", "vonrpplH", "PIbMhgtv", "dbQcuwr/", "G0pQ2cQ+", "c2mzzgM8", "P3af6ZjM", "p8vZV5ZQ", "n7GgfQ+r", "lSZMUO0o", "LMwRGNY1", "utxncF3P", "rNMmzuze", "zvTsI6qZ", "l/UEwH4e", "zma+G8Cq", "Sl+5eaWp", "4xiE8mZy", "ZOjMjVDp", "6RICHfcN", "Ma1MPy+V", "NsuGFIRq", "f+kSibH7", "ui1899MR", "VdmR/2sz", "XXvVMFC3", "X73dVXXk", "BDVMP2Rq", "LHuoCY47", "KrWrjZfA", "zqJOmYL+", "vOT8MBb0", "eN1le767", "Bw/jY+qi", "zU5erviM", "mBIrBmNm", "jL8r+4e7", "0pouyEDS", "Fxk24EMN", "7tyO1Qnk", "vMXEaJ5s", "hjvYfxYv", "6T3ka1iT", "RgpsZKHj", "VtEZmnQp", "3aFQwKPD", "KZmY8lsv", "WaITe7O7", "X0Gdhnl6", "RenX/jvT", "Nvs5xx8K", "YKLfGssT", "hEwgIWFN", "InlGH+g1", "BxR6ivzk", "YsBEwvnR", "9dc722sj", "8mUduJjG", "g4s2FQwI", "hWaD9Edb", "xdblPKOE", "DcH7a26o", "rEsU19UO", "bvgdmwOz", "2dwkwPI4", "vFdDzESI", "NuhtpVEV", "skO0w/qb", "R2ySOvxh", "BjTTLr5w", "XeFTI/yc", "9uYnqZIh", "Y2oCEW2R", "d/2L2NNE", "xHTJgT+R", "GMadJqUf", "qBxLbyXP", "0xucN3qJ", "S6OAvSFI", "O+ch5hh0", "AAtUlk1b", "5DBFRHg5", "u4tQM1JO", "hW7PxFDU", "zsyrysPq", "XtXrTegn", "uA4vzve7", "XnmMAU9f", "KmWeJtpN", "VFyxGpq5", "6x3xZuaY", "yCbYXIQ3", "C8Rn1k5Z", "fPJFqCZP", "hbcr9MXl", "Xvqw3LpA", "rQbPKxZo", "mqDvg/I9", "+qjuJPq0", "6I0xIVu6", "h+oshWGn", "/psOOwhI", "m/nRmz4y", "yxL6pFGe", "/99T/E3W", "fj4FIGkE", "fjDNw8fo", "tAwJuU1l", "xNJ/ADII", "Mff7C7nL", "syke0Oqw", "I+7bBLcE", "imm71VcO", "C2Dr5Y5F", "B21G0f6d", "U2paJPx1", "EYO8sLvw", "REl0KoOV", "VTD6WHxE", "K81StRrQ", "l36bJn6f", "uwPkieOy", "40UgOxCe", "GuO+59er", "TfeiXide", "3BUf5iEs", "ZDh4sKsL", "ZbLzsq5D", "mQ4AuwZl", "/iMGmD3/", "L/NAlUKf", "4etJekkm", "q9E+wtwR", "PxUgz+v9", "T1nARFUx", "oedjDCgP", "O23U8tsd", "6HhgKcYf", "0W5hnxhQ", "+hfzh112", "6hSYKpVz", "1qapeMcG", "7kMYk3xQ", "K5ROF/X7", "1Hnxdr1T", "fx89kjmh", "zulP/DAF"];
-  let keyPart2 = ["uMG12seo", "tWcje/+Q", "hVbCajiS", "qmqFC264", "XobAqW7W", "zpeWofpC", "0klGRw09", "mHgM6xHW", "aaKZRrxp", "b7nbfRdG", "iksElaq3", "tgzQK3xH", "zmvwoyMw", "l2E4BKyW", "MhIi2hXh", "9Op/dEwD", "FwfIAvQd", "+UyoHR9Z", "yIagaocv", "lszwFFGI", "pd+br04Y", "TZBDxnRK", "R/wi6SBP", "dBo1e4hB", "yzAufyaR", "0AHB2KTc", "/3CTWQd+", "+L/MQHDY", "bczP1fJV", "Ib0Oh3Gf", "ILjqX2Qb", "lwea0fXu", "PXsWrFA9", "+SsKYVrY", "SBu1A4qJ", "Sil5LyKa", "nABIRx9U", "9qgh+3qS", "bw8R3xud", "BtBMMeOe", "PjeZN1qw", "Rywlu5Hy", "X47T5oO2", "7+ZrVcgN", "LI7rRo05", "cbqRirt5", "g3tRlTMb", "/TNlW977", "SchRtIeC", "72G5TtFU", "6WJgCitH", "GNRXFFAQ", "qQI4PPMT", "xh7Km2mj", "5YwuH53Z", "s7xdk6tQ", "yv8wBFCS", "3dRV0qAw", "pvGkvttp", "pfaykB1k", "lsuRO+yu", "j5mxJJqP", "g7fRvrRs", "c1a1Qqbz", "zPh1QcCU", "VwxzlQkw", "JiZzzYHy", "I/76Ql9y", "qRcTFtNe", "h7ocCCuz", "CmaUAE4h", "VF0WQ0vs", "AZEZmqIa", "yWjLVFk6", "oqiMN+Rt", "kUCXkx1N", "kano3sL6", "y+QOWHAv", "6c4lqvpJ", "S5DWpGu0", "1C98+NPE", "DY3QJgjw", "oXV03kHR", "c2YyLEZw", "cuL+Vgoc", "iljUH1Ks", "ZjQ62iRh", "cWCCqs+v", "P2GP26RL", "KbztFvuM", "B/pBkPIe", "TPovFHvA", "5NoEijF+", "D5ivSUA/", "RGK0GeRA", "QHUZXtjh", "nv1aDPjV", "yV/91Vrk", "AjobXi9x", "DhKcnttq", "HDVO42x7", "J3OYZVEV", "K9Ho3MU3", "7bq72d0v", "lLxXuejX", "SF2eCG2B", "IbWfZfiZ", "6XvnfU3M", "s/O2NF+Z", "Tj65KPXq", "m9U9mqZC", "0DGy6oE2", "Idfd22r1", "IiFMeN8/", "Ik6/1Qkn", "gmQCdUeU", "pt6zOI0x", "zqUroMjA", "LYsLlTJm", "HN++oXuZ", "pRDfSMMt", "Y8HSP7OU", "xbPFQ5tY", "X+olWbjO", "efvv4ol8", "/SO2cH37", "WX8UPTaC", "T4cPQOWY", "5avYdOoY", "UOJ+3Gpi", "ezq9wMNy", "OS7nuRh/", "1T/Vrw/n", "5RKHwShS", "99mTWmHY", "upDFf/X0", "UzVTu02N", "uTLExGWR", "zKuhPVcX", "sRKmCs/n", "U1cWfpNC", "d+gojWkE", "8AihZPUU", "Zac9j+X6", "tSoZAktH", "dwX6yVm/", "MR9rlixx", "TuWEZbW0", "L1pAacDn", "sV1NL/NB", "9SDtgyPP", "cxOcSloC", "9EYlEdO9", "gPLTEOMZ", "PWJ5lmba", "nOddmQTq", "1s5Biqxh", "c7gseVQp", "cvISel/H", "yZN7pNmc", "adyoVHdk", "reSK5UNG", "iBKHukRB", "1kOEYW44", "gyxV2pxa", "jB/Txv7p", "7HDTmnQz", "A11RKA/B", "12KFbp+Y", "3ijS0pUh", "RZDxZ1O8", "7nmG9uk4", "2TCrVZ8h", "VU4vECU+", "m5PMP7S+", "qM8iV+el", "Y8nsg5DU", "8v/9PqgN", "1DnYFxJH", "rM8XXSHE", "bImrFuMT", "3pSe5sYY", "+zV2xJiP", "X9USaLTS", "WBrWQYK9", "JAEFsGwS", "41YSUdvt", "yOJT+tEG", "VXfWnmNK", "fZTzf/c2", "vQhZwko4", "hR09xNVw", "8+E4ev1g", "bsMe5hSW", "7QOEJFM1", "ZlRTaeMN", "oDDkQn4f", "ufZUuXq+", "n0Hd05uD", "96r0jy1H", "A4o6UXPZ", "/+Chz6lK", "mFGbrJYx"];
-  let base64ToBytes = base64 => {
-    if (typeof Buffer !== "undefined" && Buffer.from) {
-      return Buffer.from(base64, "base64");
-    }
-    let binary = atob(base64);
-    let bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index++) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-    return bytes;
-  };
-  let bytesToBase64 = bytes => {
-    if (typeof Buffer !== "undefined" && Buffer.from) {
-      return Buffer.from(bytes).toString("base64");
-    }
-    let binary = "";
-    for (let index = 0; index < bytes.length; index++) {
-      binary += String.fromCharCode(bytes[index]);
-    }
-    return btoa(binary);
-  };
-  let bytes1 = base64ToBytes(keyPart1.join(""));
-  let bytes2 = base64ToBytes(keyPart2.join(""));
-  let xored = new Uint8Array(bytes1.length);
-  for (let index = 0; index < bytes1.length; index++) {
-    xored[index] = bytes1[index] ^ bytes2[index];
-  }
-  return "-----BEGIN PRIVATE KEY-----\n" + bytesToBase64(xored).match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----\n";
-}();
-async function decryptRsaOaep(encryptedKey) {
-  if (useNodeCrypto) {
-    let encryptedBuffer = Buffer.from(encryptedKey, "base64");
-    return cryptoModule.privateDecrypt({
-      key: rsaPrivateKey,
-      padding: cryptoModule.constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: "sha256"
-    }, encryptedBuffer).toString("utf8");
-  } else {
-    let privateKeyBody = rsaPrivateKey.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").replace(/\s/g, "");
-    let privateKeyDer = atob(privateKeyBody);
-    let privateKeyBytes = new Uint8Array(privateKeyDer.length);
-    for (let index = 0; index < privateKeyDer.length; index++) {
-      privateKeyBytes[index] = privateKeyDer.charCodeAt(index);
-    }
-    let cryptoKey = await crypto.subtle.importKey("pkcs8", privateKeyBytes.buffer, {
-      name: "RSA-OAEP",
-      hash: {
-        name: "SHA-256"
-      }
-    }, false, ["decrypt"]);
-    let encryptedBytes = Uint8Array.from(atob(encryptedKey), char => char.charCodeAt(0));
-    let decrypted = await crypto.subtle.decrypt({
-      name: "RSA-OAEP"
-    }, cryptoKey, encryptedBytes);
-    return new TextDecoder().decode(decrypted);
-  }
-}
-async function decryptAesCbc(encryptedBase64, keyBase64) {
-  let encryptedBuffer;
-  let iv;
-  let ciphertext;
-  let key;
-  if (useNodeCrypto) {
-    encryptedBuffer = Buffer.from(encryptedBase64, "base64");
-    iv = encryptedBuffer.subarray(0, 16);
-    ciphertext = encryptedBuffer.subarray(16);
-    key = Buffer.from(keyBase64, "base64");
-  } else {
-    let encryptedBytes = Uint8Array.from(atob(encryptedBase64), char => char.charCodeAt(0));
-    iv = encryptedBytes.slice(0, 16);
-    ciphertext = encryptedBytes.slice(16);
-    key = Uint8Array.from(atob(keyBase64), char => char.charCodeAt(0));
-  }
-  if (useNodeCrypto) {
-    let decipher = cryptoModule.createDecipheriv("aes-256-cbc", key, iv);
-    let decrypted = decipher.update(ciphertext);
-    decrypted = Buffer.concat([decrypted, decipher.final()]);
-    return decrypted.toString("utf8");
-  } else {
-    let cryptoKey = await crypto.subtle.importKey("raw", key, {
-      name: "AES-CBC"
-    }, false, ["decrypt"]);
-    let plaintext = await crypto.subtle.decrypt({
-      name: "AES-CBC",
-      iv: iv
-    }, cryptoKey, ciphertext);
-    return new TextDecoder().decode(plaintext);
-  }
-}
 var isNodeRuntimeCompat = isNodeEnvironment;
 function isMalformedCookie(cookie) {
   let semicolonIndex = cookie.indexOf(";");
@@ -3294,8 +3194,6 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   let getConfigFn = options.getConfig || getConfig;
   let isSpecialSiteFn = options.need2beFiltered || isSpecialSite;
   let parseProtocolHostFn = options.pathname2protocol_host || parseProtocolHost;
-  let decryptRsaFn = options.decrypt || decryptRsaOaep;
-  let decryptAesFn = options.decryptAESCBC || decryptAesCbc;
   let buildProxyResponseFn = options.responseModification || buildProxyResponse;
   let fetchFn = options.fetch || fetch;
   let config = getConfigFn();
@@ -3530,27 +3428,6 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     });
     return;
   }
-  let aesKey;
-  if (forwardHeaders["siteproxy-encrypt-aes-base64key"]) {
-    try {
-      aesKey = await decryptRsaFn(forwardHeaders["siteproxy-encrypt-aes-base64key"]);
-    } catch (keyError) {
-      console.error("Error decrypting AES key:", keyError);
-      context.res.status = 500;
-      return;
-    }
-  }
-  if (forwardHeaders["siteproxy-encrypt-aes-authorization"]) {
-    let encryptedAuthorization = forwardHeaders["siteproxy-encrypt-aes-authorization"];
-    try {
-      let decryptedAuthorization = await decryptAesFn(encryptedAuthorization, aesKey);
-      forwardHeaders.authorization = decryptedAuthorization;
-    } catch (authError) {
-      console.error("Error decrypting authorization:", authError);
-      context.res.status = 500;
-      return;
-    }
-  }
   let headerEntries = forwardHeaders;
   forwardHeaders = new Headers();
   for (let headerName4 in headerEntries) {
@@ -3559,21 +3436,8 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
   }
   let body = context.req.method !== "GET" ? await context.req.arrayBuffer() : undefined;
-  let contentType = forwardHeaders.get("content-type");
   if (body && body.byteLength === 0) {
     body = undefined;
-  } else if (contentType && forwardHeaders.get("siteproxy-encrypted-body")) {
-    if (typeof body != "string" && !(body instanceof String)) {
-      body = new TextDecoder().decode(body);
-    }
-    try {
-      body = await decryptAesFn(body, aesKey);
-      forwardHeaders.set("content-length", body.length);
-    } catch (bodyError) {
-      console.error("Error decrypting body:", bodyError);
-      context.res.status = 500;
-      return;
-    }
   }
   stripProxyHeaders(forwardHeaders);
   forwardHeaders.set("host", targetHost);
@@ -3620,7 +3484,7 @@ var serveServiceWorker = async (context, next) => {
     if (!proxyRealHost) {
       return next();
     }
-    let scriptBody = "\n      const proxy_url_prefix = '" + proxyPrefix + "';\n      const proxy_real_protocol = '" + proxyRealProtocol + "';\n      const proxy_real_host = '" + proxyRealHost + "';\n      const config_proxy_url = '" + config.proxy_url + "';\n      const config_token_prefix = '" + config.token_prefix + "\n    /*\n * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).\n * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.\n * This is a reverse-engineered equivalent, not the original source.\n * See README.md in this directory for scope and limitations.\n */\nconst proxy_url_prefix = \"http://localhost:5006/user22334455/\";\nconst proxy_real_protocol = \"https\";\nconst proxy_real_host = \"example.com\";\nconst config_proxy_url = \"http://localhost:5006\";\nconst config_token_prefix = \"/user22334455/\";\nconst rsaPublicKey = \"-----BEGIN PUBLIC KEY-----MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwEJP4gVNBL/GHwMP6o4CSWsQeT22KLYDgJqlVXrUKw78iPI/t/a7kom235C6/sHEhC40oLLjdczIINLGs0gLicwDnXNhOEu3RfpJFg4SOomjIEpXPYIC4pdTi/2dRHFqWwU9u3FUUxX261VfDabUD9ab5kgyhqMNTwIN86TdsZUG6Lz9K/Bv6H+55wkE+5pTj/w0IigZCS1UmwUWLF81mXQ4fw3p86qzGrRbB+ri4gEHUTIol+NPJB22SN+Q4PD91LfOW/P5X0mg7SuHJTBoELhGKwqVnWlpz4V158BLakdmedo63zS+LsmxL2OgjFecpclIgb1jyX5ic84EUjHviwIDAQAB-----END PUBLIC KEY-----\";\nfunction charsToBytes(text) {\n  const buffer = new ArrayBuffer(text.length);\n  const bytes = new Uint8Array(buffer);\n  for (let index = 0, length = text.length; index < length; index++) {\n    bytes[index] = text.charCodeAt(index);\n  }\n  return buffer;\n}\nasync function importRsaPublicKey(publicKey) {\n  const beginMarker = \"-----BEGIN PUBLIC KEY-----\";\n  const endMarker = \"-----END PUBLIC KEY-----\";\n  let keyBody = publicKey.replace(beginMarker, \"\").replace(endMarker, \"\");\n  const der = atob(keyBody.trim());\n  const buffer = charsToBytes(der);\n  return await self.crypto.subtle.importKey(\"spki\", buffer, {\n    name: \"RSA-OAEP\",\n    hash: \"SHA-256\"\n  }, true, [\"encrypt\"]);\n}\nasync function rsaEncrypt(text) {\n  const cryptoKey = await importRsaPublicKey(rsaPublicKey);\n  const encoder = new TextEncoder();\n  const data = encoder.encode(text);\n  const encrypted = await self.crypto.subtle.encrypt({\n    name: \"RSA-OAEP\"\n  }, cryptoKey, data);\n  const encryptedBytes = new Uint8Array(encrypted);\n  return arrayBufferToBase64(encryptedBytes);\n}\nfunction arrayBufferToBase64(buffer) {\n  const binary = String.fromCharCode.apply(null, buffer);\n  const base64 = btoa(binary);\n  return base64;\n}\nasync function generateAesKey() {\n  const cryptoKey = await self.crypto.subtle.generateKey({\n    name: \"AES-CBC\",\n    length: 256\n  }, true, [\"encrypt\", \"decrypt\"]);\n  const rawKey = await self.crypto.subtle.exportKey(\"raw\", cryptoKey);\n  const base64Key = bytesToBase64(new Uint8Array(rawKey));\n  return {\n    key: cryptoKey,\n    base64Key: base64Key\n  };\n}\nasync function aesEncrypt(text, cryptoKey) {\n  const encoder = new TextEncoder();\n  const data = encoder.encode(text);\n  const iv = self.crypto.getRandomValues(new Uint8Array(16));\n  const encrypted = await self.crypto.subtle.encrypt({\n    name: \"AES-CBC\",\n    iv: iv\n  }, cryptoKey, data);\n  const result = new Uint8Array(iv.length + encrypted.byteLength);\n  result.set(iv);\n  result.set(new Uint8Array(encrypted), iv.length);\n  return bytesToBase64(result);\n}\nfunction bytesToBase64(bytes) {\n  const binary = String.fromCharCode.apply(null, bytes);\n  return btoa(binary);\n}\nvar hostMap = {};\nfunction stripProxyPrefix(url) {\n  if (!url.startsWith(proxy_url_prefix)) {\n    return null;\n  }\n  const path = url.substring(proxy_url_prefix.length);\n  const parts = path.split(\"/\");\n  if (parts.length >= 2) {\n    const protocol = parts[0];\n    const host = parts[1];\n    return {\n      protocol: protocol,\n      host: host\n    };\n  }\n  return null;\n}\nfunction cleanHostMap() {\n  const now = Date.now();\n  for (let key in hostMap) {\n    if (now > hostMap[key].lasttime + 30000) {\n      delete hostMap[key];\n    }\n  }\n}\nsetInterval(cleanHostMap, 2000);\nlet decodeProxiedUrl = input => {\n  input = input.replace(new RegExp(proxy_url_prefix + \"(http[s]?)/([^/]+)\", \"g\"), \"$1://$2\");\n  input = input.replace(/___location/g, \"location\");\n  input = input.replace(/___URL/g, \"URL\");\n  input = input.replace(/___domain/g, \"domain\");\n  input = input.replace(/___pushState/g, \"pushState\");\n  input = input.replace(/___replaceState/g, \"replaceState\");\n  input = input.replace(/navigator.___serviceWorker/g, \"navigator.serviceWorker\");\n  input = input.replace(/document.___requestStorageAccessFor/g, \"document.requestStorageAccessFor\");\n  return input;\n};\nself.addEventListener(\"message\", argA => {\n  if (argA.data.type === \"PROXY_CUR_LOCATION\") {\n    if (argA.data.data.protocol !== \"undefined\" && argA.data.data.host !== \"undefined\" && (argA.data.data.protocol !== self.proxy_target_protocol || argA.data.data.host !== self.proxy_target_host)) {\n      self.proxy_target_protocol = argA.data.data.protocol;\n      self.proxy_target_host = argA.data.data.host;\n    }\n  } else if (argA.data.type === \"PROXY_URL_HOST_MAP\") {\n    hostMap[argA.data.data.pathname] = {\n      real_protocol: argA.data.data.real_protocol,\n      real_host: argA.data.data.real_host,\n      lasttime: Date.now()\n    };\n  }\n});\nself.addEventListener(\"install\", argA => {\n  self.skipWaiting();\n});\nself.addEventListener(\"activate\", argA => {\n  argA.waitUntil(self.clients.claim());\n});\nconst SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);\nfunction hasSiteProxyHeader(argA) {\n  if (argA.byteLength < SITEPROXY_HEADER.length) {\n    return false;\n  }\n  for (let index = 0; index < SITEPROXY_HEADER.length; index++) {\n    if (argA[index] !== SITEPROXY_HEADER[index]) {\n      return false;\n    }\n  }\n  return true;\n}\nasync function decodeOversizedHeaders(response) {\n  if (response.headers.get(\"x-siteproxy-body-headers\") !== \"1\") {\n    return response;\n  }\n  let buffer;\n  try {\n    buffer = await response.arrayBuffer();\n  } catch (error) {\n    return response;\n  }\n  const bytes = new Uint8Array(buffer);\n  if (!hasSiteProxyHeader(bytes)) {\n    return new Response(buffer, {\n      status: response.status,\n      statusText: response.statusText,\n      headers: response.headers\n    });\n  }\n  const offset = SITEPROXY_HEADER.length;\n  if (bytes.byteLength < offset + 4) {\n    return response;\n  }\n  const headerLength = bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3];\n  if (headerLength < 0 || headerLength > bytes.byteLength - offset - 4) {\n    return response;\n  }\n  const bodyStart = offset + 4;\n  const bodyEnd = bodyStart + headerLength;\n  let headerJson;\n  try {\n    headerJson = JSON.parse(new TextDecoder(\"utf-8\").decode(bytes.subarray(bodyStart, bodyEnd)));\n  } catch (parseError) {\n    return response;\n  }\n  const body = bytes.subarray(bodyEnd);\n  const headers = new Headers();\n  response.headers.forEach((value, name) => {\n    const lowerName = name.toLowerCase();\n    if (lowerName === \"x-siteproxy-body-headers\") {\n      return;\n    }\n    if (lowerName === \"content-length\") {\n      return;\n    }\n    if (lowerName === \"content-encoding\") {\n      return;\n    }\n    headers.append(name, value);\n  });\n  for (const headerPairs in headerJson) {\n    headers.set(headerPairs, headerJson[headerPairs]);\n  }\n  headers.set(\"content-length\", String(body.byteLength));\n  return new Response(body, {\n    status: response.status,\n    statusText: response.statusText,\n    headers: headers\n  });\n}\nself.addEventListener(\"fetch\", argA => {\n  argA.respondWith((async () => {\n    const requestUrl = new URL(argA.request.url);\n    if (requestUrl.hostname === \"static.cloudflareinsights.com\") {\n      return new Response(\"\", {\n        status: 200,\n        headers: {\n          \"content-type\": \"text/javascript\"\n        }\n      });\n    }\n    let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;\n    let targetHost = self.proxy_target_host || proxy_real_host;\n    let hostMatch = null;\n    if (argA.clientId) {\n      hostMatch = await self.clients.get(argA.clientId);\n    }\n    if (hostMatch && hostMatch.url && hostMatch.url.startsWith(proxy_url_prefix)) {\n      const mappedUrl = stripProxyPrefix(hostMatch.url);\n      if (mappedUrl) {\n        targetProtocol = mappedUrl.protocol;\n        targetHost = mappedUrl.host;\n      }\n    } else {\n      const referer = argA.request.headers.get(\"referer\");\n      if (referer) {\n        const unproxiedReferer = stripProxyPrefix(referer);\n        if (unproxiedReferer) {\n          targetProtocol = unproxiedReferer.protocol;\n          targetHost = unproxiedReferer.host;\n        }\n      }\n    }\n    let targetOrigin = targetProtocol + \"://\" + targetHost;\n    let targetUrl = argA.request.url;\n    let headers = new Headers(argA.request.headers);\n    headers.set(\"siteproxy-newreferer\", targetOrigin);\n    headers.set(\"siteproxy-sw\", \"1\");\n    let decodedSearch = decodeProxiedUrl(requestUrl.search);\n    const serviceWorkerPrefix = config_token_prefix.endsWith(\"/\") ? config_token_prefix : config_token_prefix + \"/\";\n    const serviceWorkerPath = serviceWorkerPrefix + \"siteproxy_service_worker.js\";\n    const isInternalRequest = config_proxy_url.endsWith(requestUrl.host) && (requestUrl.pathname === \"/siteproxy-response-injected.js\" || requestUrl.pathname === serviceWorkerPath);\n    if (targetProtocol != \"undefined\" && !isInternalRequest) {\n      if (!requestUrl.pathname.startsWith(config_token_prefix)) {\n        if (targetHost !== requestUrl.host && !config_proxy_url.endsWith(requestUrl.host)) {\n          targetHost = requestUrl.host;\n        } else if (headers.get(\"siteproxy-target-host\") && config_proxy_url.endsWith(requestUrl.host) && !requestUrl.pathname.includes(config_token_prefix)) {\n          targetProtocol = headers.get(\"siteproxy-target-protocol\");\n          targetHost = headers.get(\"siteproxy-target-host\");\n          targetOrigin = headers.get(\"siteproxy-real-referer\");\n          headers.set(\"siteproxy-newreferer\", targetOrigin);\n        }\n        if (!config_proxy_url.endsWith(targetHost)) {\n          targetUrl = proxy_url_prefix + targetProtocol + \"/\" + targetHost + requestUrl.pathname + decodedSearch;\n        }\n      }\n    }\n    const authorization = headers.get(\"authorization\");\n    if (authorization && authorization.startsWith(\"Basic \")) {\n      const {\n        key: aesKey,\n        base64Key: aesKey2\n      } = await generateAesKey();\n      let encryptedKey = await rsaEncrypt(aesKey2);\n      headers.set(\"siteproxy-encrypt-aes-base64key\", encryptedKey);\n      let encryptedAuth = await aesEncrypt(authorization, aesKey);\n      headers.set(\"siteproxy-encrypt-aes-authorization\", encryptedAuth);\n      headers.delete(\"authorization\");\n    }\n    const requestInit = {\n      method: argA.request.method,\n      headers: headers,\n      mode: \"cors\",\n      credentials: \"include\",\n      redirect: argA.request.redirect\n    };\n    if ([\"POST\", \"PUT\", \"PATCH\"].includes(argA.request.method.toUpperCase())) {\n      const clonedRequest = argA.request.clone();\n      const contentType = clonedRequest.headers.get(\"Content-Type\");\n      const contentEncoding = clonedRequest.headers.get(\"Content-Encoding\");\n      if (!contentEncoding && contentType && (contentType.includes(\"json\") || contentType.includes(\"text\") || contentType.includes(\"form\"))) {\n        let bodyText = await clonedRequest.text();\n        bodyText = decodeProxiedUrl(bodyText);\n        requestInit.body = bodyText;\n        if (/password/i.test(bodyText)) {\n          let encryptedBody;\n          let bodyAesKey;\n          if (!requestInit.headers[\"siteproxy-encrypt-aes-base64key\"]) {\n            ({\n              key: encryptedBody,\n              base64Key: bodyAesKey\n            } = await generateAesKey());\n            let encryptedBody2 = await rsaEncrypt(bodyAesKey);\n            requestInit.headers.set(\"siteproxy-encrypt-aes-base64key\", encryptedBody2);\n          }\n          requestInit.body = await aesEncrypt(bodyText, encryptedBody);\n          requestInit.headers.set(\"siteproxy-encrypted-body\", \"yes\");\n        }\n      } else {\n        let bodyBuffer = await clonedRequest.arrayBuffer();\n        requestInit.body = bodyBuffer;\n      }\n      const requestWithBody = new Request(targetUrl, requestInit);\n      return fetch(requestWithBody).then(decodeOversizedHeaders);\n    } else {\n      const requestNoBody = new Request(targetUrl, requestInit);\n      return fetch(requestNoBody).then(bodyParam1 => {\n        if (bodyParam1.status === 404) {\n          return new Promise(bodyParam2 => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(decodeOversizedHeaders);\n        }\n        return decodeOversizedHeaders(bodyParam1);\n      });\n    }\n  })());\n});";
+    let scriptBody = "\n      const proxy_url_prefix = '" + proxyPrefix + "';\n      const proxy_real_protocol = '" + proxyRealProtocol + "';\n      const proxy_real_host = '" + proxyRealHost + "';\n      const config_proxy_url = '" + config.proxy_url + "';\n      const config_token_prefix = '" + config.token_prefix + "\n    /*\n * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).\n * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.\n * This is a reverse-engineered equivalent, not the original source.\n * See README.md in this directory for scope and limitations.\n */\nconst proxy_url_prefix = \"http://localhost:5006/user22334455/\";\nconst proxy_real_protocol = \"https\";\nconst proxy_real_host = \"example.com\";\nconst config_proxy_url = \"http://localhost:5006\";\nconst config_token_prefix = \"/user22334455/\";\nvar hostMap = {};\nfunction stripProxyPrefix(url) {\n  if (!url.startsWith(proxy_url_prefix)) {\n    return null;\n  }\n  const path = url.substring(proxy_url_prefix.length);\n  const parts = path.split(\"/\");\n  if (parts.length >= 2) {\n    const protocol = parts[0];\n    const host = parts[1];\n    return {\n      protocol: protocol,\n      host: host\n    };\n  }\n  return null;\n}\nfunction cleanHostMap() {\n  const now = Date.now();\n  for (let key in hostMap) {\n    if (now > hostMap[key].lasttime + 30000) {\n      delete hostMap[key];\n    }\n  }\n}\nsetInterval(cleanHostMap, 2000);\nlet decodeProxiedUrl = input => {\n  input = input.replace(new RegExp(proxy_url_prefix + \"(http[s]?)/([^/]+)\", \"g\"), \"$1://$2\");\n  input = input.replace(/___location/g, \"location\");\n  input = input.replace(/___URL/g, \"URL\");\n  input = input.replace(/___domain/g, \"domain\");\n  input = input.replace(/___pushState/g, \"pushState\");\n  input = input.replace(/___replaceState/g, \"replaceState\");\n  input = input.replace(/navigator.___serviceWorker/g, \"navigator.serviceWorker\");\n  input = input.replace(/document.___requestStorageAccessFor/g, \"document.requestStorageAccessFor\");\n  return input;\n};\nself.addEventListener(\"message\", argA => {\n  if (argA.data.type === \"PROXY_CUR_LOCATION\") {\n    if (argA.data.data.protocol !== \"undefined\" && argA.data.data.host !== \"undefined\" && (argA.data.data.protocol !== self.proxy_target_protocol || argA.data.data.host !== self.proxy_target_host)) {\n      self.proxy_target_protocol = argA.data.data.protocol;\n      self.proxy_target_host = argA.data.data.host;\n    }\n  } else if (argA.data.type === \"PROXY_URL_HOST_MAP\") {\n    hostMap[argA.data.data.pathname] = {\n      real_protocol: argA.data.data.real_protocol,\n      real_host: argA.data.data.real_host,\n      lasttime: Date.now()\n    };\n  }\n});\nself.addEventListener(\"install\", argA => {\n  self.skipWaiting();\n});\nself.addEventListener(\"activate\", argA => {\n  argA.waitUntil(self.clients.claim());\n});\nconst SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);\nfunction hasSiteProxyHeader(argA) {\n  if (argA.byteLength < SITEPROXY_HEADER.length) {\n    return false;\n  }\n  for (let index = 0; index < SITEPROXY_HEADER.length; index++) {\n    if (argA[index] !== SITEPROXY_HEADER[index]) {\n      return false;\n    }\n  }\n  return true;\n}\nasync function decodeOversizedHeaders(response) {\n  if (response.headers.get(\"x-siteproxy-body-headers\") !== \"1\") {\n    return response;\n  }\n  let buffer;\n  try {\n    buffer = await response.arrayBuffer();\n  } catch (error) {\n    return response;\n  }\n  const bytes = new Uint8Array(buffer);\n  if (!hasSiteProxyHeader(bytes)) {\n    return new Response(buffer, {\n      status: response.status,\n      statusText: response.statusText,\n      headers: response.headers\n    });\n  }\n  const offset = SITEPROXY_HEADER.length;\n  if (bytes.byteLength < offset + 4) {\n    return response;\n  }\n  const headerLength = bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3];\n  if (headerLength < 0 || headerLength > bytes.byteLength - offset - 4) {\n    return response;\n  }\n  const bodyStart = offset + 4;\n  const bodyEnd = bodyStart + headerLength;\n  let headerJson;\n  try {\n    headerJson = JSON.parse(new TextDecoder(\"utf-8\").decode(bytes.subarray(bodyStart, bodyEnd)));\n  } catch (parseError) {\n    return response;\n  }\n  const body = bytes.subarray(bodyEnd);\n  const headers = new Headers();\n  response.headers.forEach((value, name) => {\n    const lowerName = name.toLowerCase();\n    if (lowerName === \"x-siteproxy-body-headers\") {\n      return;\n    }\n    if (lowerName === \"content-length\") {\n      return;\n    }\n    if (lowerName === \"content-encoding\") {\n      return;\n    }\n    headers.append(name, value);\n  });\n  for (const headerPairs in headerJson) {\n    headers.set(headerPairs, headerJson[headerPairs]);\n  }\n  headers.set(\"content-length\", String(body.byteLength));\n  return new Response(body, {\n    status: response.status,\n    statusText: response.statusText,\n    headers: headers\n  });\n}\nself.addEventListener(\"fetch\", argA => {\n  argA.respondWith((async () => {\n    const requestUrl = new URL(argA.request.url);\n    if (requestUrl.hostname === \"static.cloudflareinsights.com\") {\n      return new Response(\"\", {\n        status: 200,\n        headers: {\n          \"content-type\": \"text/javascript\"\n        }\n      });\n    }\n    let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;\n    let targetHost = self.proxy_target_host || proxy_real_host;\n    let hostMatch = null;\n    if (argA.clientId) {\n      hostMatch = await self.clients.get(argA.clientId);\n    }\n    if (hostMatch && hostMatch.url && hostMatch.url.startsWith(proxy_url_prefix)) {\n      const mappedUrl = stripProxyPrefix(hostMatch.url);\n      if (mappedUrl) {\n        targetProtocol = mappedUrl.protocol;\n        targetHost = mappedUrl.host;\n      }\n    } else {\n      const referer = argA.request.headers.get(\"referer\");\n      if (referer) {\n        const unproxiedReferer = stripProxyPrefix(referer);\n        if (unproxiedReferer) {\n          targetProtocol = unproxiedReferer.protocol;\n          targetHost = unproxiedReferer.host;\n        }\n      }\n    }\n    let targetOrigin = targetProtocol + \"://\" + targetHost;\n    let targetUrl = argA.request.url;\n    let headers = new Headers(argA.request.headers);\n    headers.set(\"siteproxy-newreferer\", targetOrigin);\n    headers.set(\"siteproxy-sw\", \"1\");\n    let decodedSearch = decodeProxiedUrl(requestUrl.search);\n    const serviceWorkerPrefix = config_token_prefix.endsWith(\"/\") ? config_token_prefix : config_token_prefix + \"/\";\n    const serviceWorkerPath = serviceWorkerPrefix + \"siteproxy_service_worker.js\";\n    const isInternalRequest = config_proxy_url.endsWith(requestUrl.host) && (requestUrl.pathname === \"/siteproxy-response-injected.js\" || requestUrl.pathname === serviceWorkerPath);\n    if (targetProtocol != \"undefined\" && !isInternalRequest) {\n      if (!requestUrl.pathname.startsWith(config_token_prefix)) {\n        if (targetHost !== requestUrl.host && !config_proxy_url.endsWith(requestUrl.host)) {\n          targetHost = requestUrl.host;\n        } else if (headers.get(\"siteproxy-target-host\") && config_proxy_url.endsWith(requestUrl.host) && !requestUrl.pathname.includes(config_token_prefix)) {\n          targetProtocol = headers.get(\"siteproxy-target-protocol\");\n          targetHost = headers.get(\"siteproxy-target-host\");\n          targetOrigin = headers.get(\"siteproxy-real-referer\");\n          headers.set(\"siteproxy-newreferer\", targetOrigin);\n        }\n        if (!config_proxy_url.endsWith(targetHost)) {\n          targetUrl = proxy_url_prefix + targetProtocol + \"/\" + targetHost + requestUrl.pathname + decodedSearch;\n        }\n      }\n    }\n    const requestInit = {\n      method: argA.request.method,\n      headers: headers,\n      mode: \"cors\",\n      credentials: \"include\",\n      redirect: argA.request.redirect\n    };\n    if ([\"POST\", \"PUT\", \"PATCH\"].includes(argA.request.method.toUpperCase())) {\n      const clonedRequest = argA.request.clone();\n      const contentType = clonedRequest.headers.get(\"Content-Type\");\n      const contentEncoding = clonedRequest.headers.get(\"Content-Encoding\");\n      if (!contentEncoding && contentType && (contentType.includes(\"json\") || contentType.includes(\"text\") || contentType.includes(\"form\"))) {\n        let bodyText = await clonedRequest.text();\n        bodyText = decodeProxiedUrl(bodyText);\n        requestInit.body = bodyText;\n      } else {\n        let bodyBuffer = await clonedRequest.arrayBuffer();\n        requestInit.body = bodyBuffer;\n      }\n      const requestWithBody = new Request(targetUrl, requestInit);\n      return fetch(requestWithBody).then(decodeOversizedHeaders);\n    } else {\n      const requestNoBody = new Request(targetUrl, requestInit);\n      return fetch(requestNoBody).then(bodyParam1 => {\n        if (bodyParam1.status === 404) {\n          return new Promise(bodyParam2 => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(decodeOversizedHeaders);\n        }\n        return decodeOversizedHeaders(bodyParam1);\n      });\n    }\n  })());\n});";
     return context.text(scriptBody, 200, {
       "Content-Type": "application/javascript",
       "Cache-Control": "no-cache, no-store, must-revalidate"

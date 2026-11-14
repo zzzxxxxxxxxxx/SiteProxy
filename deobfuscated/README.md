@@ -110,6 +110,16 @@
 
 验证结果：根路径 404 且响应不含 token；正确 token 路径 200；主页 302、普通 GET 200、错误 token 404 均正常。已经泄露过的 token 仍然必须轮换，不能只依赖这次修复。
 
+## 移除自定义 RSA/AES
+
+客户端到代理的自定义 RSA/AES 加密层已移除，Authorization 和请求体改为直接依赖 HTTPS/TLS 传输。
+
+- 删除 Service Worker 里的 `rsaPublicKey`、`rsaEncrypt`、`generateAesKey`、`aesEncrypt` 等函数，Basic 认证和 password 请求体不再加密。
+- 删除服务端的 `rsaPrivateKey`、`decryptRsaOaep`、`decryptAesCbc`，以及 `siteproxy-encrypt-aes-*`、`siteproxy-encrypted-body` 的处理。
+- 用本地 echo 服务验证：`Authorization: Basic ...` 和包含 `password` 的 JSON body 都能以明文正确转发到目标站。
+
+当前文件里已经不含 RSA 私钥，但**旧提交历史里仍然有**；如果仓库曾经公开，必须轮换密钥并清理历史。已经安装旧 Service Worker 的浏览器需要重新加载页面，让新的 Service Worker 接管。
+
 ## 生成方式
 
 1. 用 Babel 解析混淆 bundle，定位字符串数组、解码函数和数组轮转 IIFE。
