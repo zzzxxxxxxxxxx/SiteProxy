@@ -15,67 +15,70 @@ import { proxyRequestMiddleware } from "./proxy/request.mjs";
 
 const honoApp = new Hono();
 
-loadConfig(config => {
-  globalThis.proxy_url = config.proxy_url;
-  globalThis.token_prefix = config.token_prefix || "/user22334455/";
+loadConfig((config) => {
+    globalThis.proxy_url = config.proxy_url;
+    globalThis.token_prefix = config.token_prefix || "/user22334455/";
 
-  // 1. Browser client script. Kept before the proxy middleware so it is served
-  //    directly instead of being treated as an upstream URL.
-  honoApp.use("*", async (context, next) => {
-    if (context.req.path.endsWith("siteproxy-response-injected.js")) {
-      return context.text(clientScriptSource, {
-        headers: {
-          "Content-Type": "application/javascript",
-          "Cache-Control": "no-cache, no-store, must-revalidate"
+    // 1. Browser client script. Kept before the proxy middleware so it is served
+    //    directly instead of being treated as an upstream URL.
+    honoApp.use("*", async (context, next) => {
+        if (context.req.path.endsWith("siteproxy-response-injected.js")) {
+            return context.text(clientScriptSource, {
+                headers: {
+                    "Content-Type": "application/javascript",
+                    "Cache-Control": "no-cache, no-store, must-revalidate"
+                }
+            });
         }
-      });
+        await next();
+    });
+
+    // 2. Remove upstream CSP headers after proxying. The proxy rewrites bodies
+    //    and injects its own client, so the target policy is not meaningful here.
+    honoApp.use("*", async (context, next) => {
+        await next();
+        context.res.headers.delete("Content-Security-Policy");
+        context.res.headers.delete("Content-Security-Policy-Report-Only");
+    });
+
+    // 3. Proxy pipeline: token-scoped homepage/service worker, target
+    //    normalization, then the upstream fetch and response rewrite.
+    honoApp.use("*", serveHomePage);
+    honoApp.use("*", serveServiceWorker);
+    honoApp.use("*", normalizeProxyRequest);
+    honoApp.use("*", proxyRequestMiddleware);
+
+    // 4. Final error mapping for the proxy chain.
+    honoApp.use("*", async (context, next) => {
+        try {
+            await next();
+        } catch (error) {
+            console.error("Error in middleware for " + context.req.url + ": " + error.message);
+            return context.text("Internal Server Error: " + error.message, 500);
+        }
+    });
+
+    // Node-only startup. The adapter is imported dynamically so a Worker build
+    // never evaluates Node HTTP modules at module scope.
+    if (isNodeEnvironment()) {
+        import("@hono/node-server")
+            .then(({ serve }) => {
+                serve(
+                    {
+                        fetch: honoApp.fetch,
+                        port: config.local_listen_port
+                    },
+                    (address) => {
+                        console.log("Listening on http://localhost:" + address.port);
+                    }
+                );
+            })
+            .catch((error) => console.error("Failed to import @hono/node-server:", error));
     }
-    await next();
-  });
-
-  // 2. Remove upstream CSP headers after proxying. The proxy rewrites bodies
-  //    and injects its own client, so the target policy is not meaningful here.
-  honoApp.use("*", async (context, next) => {
-    await next();
-    context.res.headers.delete("Content-Security-Policy");
-    context.res.headers.delete("Content-Security-Policy-Report-Only");
-  });
-
-  // 3. Proxy pipeline: token-scoped homepage/service worker, target
-  //    normalization, then the upstream fetch and response rewrite.
-  honoApp.use("*", serveHomePage);
-  honoApp.use("*", serveServiceWorker);
-  honoApp.use("*", normalizeProxyRequest);
-  honoApp.use("*", proxyRequestMiddleware);
-
-  // 4. Final error mapping for the proxy chain.
-  honoApp.use("*", async (context, next) => {
-    try {
-      await next();
-    } catch (error) {
-      console.error("Error in middleware for " + context.req.url + ": " + error.message);
-      return context.text("Internal Server Error: " + error.message, 500);
-    }
-  });
-
-  // Node-only startup. The adapter is imported dynamically so a Worker build
-  // never evaluates Node HTTP modules at module scope.
-  if (isNodeEnvironment()) {
-    import("@hono/node-server")
-      .then(({ serve }) => {
-        serve({
-          fetch: honoApp.fetch,
-          port: config.local_listen_port
-        }, address => {
-          console.log("Listening on http://localhost:" + address.port);
-        });
-      })
-      .catch(error => console.error("Failed to import @hono/node-server:", error));
-  }
 });
 
 const workerEntry = {
-  fetch: honoApp.fetch
+    fetch: honoApp.fetch
 };
 
 export default workerEntry;

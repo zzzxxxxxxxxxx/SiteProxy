@@ -7,10 +7,10 @@
 
 import { createRequire } from "module";
 function isNodeEnvironment() {
-  if (typeof globalThis.addEventListener !== "undefined") {
-    return false;
-  }
-  return true;
+    if (typeof globalThis.addEventListener !== "undefined") {
+        return false;
+    }
+    return true;
 }
 // Cached config object; in Node it is loaded once from ./config.json.
 var appConfig;
@@ -21,11 +21,11 @@ var isNode = isNodeEnvironment;
  * keeps the proxy from becoming an unauthenticated open proxy by accident.
  */
 function normalizeConfig(config) {
-  if (config.token_prefix === "/" || config.token_prefix === "//" || config.token_prefix === "") {
-    config.token_prefix = "/default/";
-    config.default_password = true;
-  }
-  return config;
+    if (config.token_prefix === "/" || config.token_prefix === "//" || config.token_prefix === "") {
+        config.token_prefix = "/default/";
+        config.default_password = true;
+    }
+    return config;
 }
 /**
  * Load configuration once and invoke the callback with the normalized object.
@@ -33,96 +33,95 @@ function normalizeConfig(config) {
  * filesystem access.
  */
 function loadConfig(onConfig) {
-  if (!isNode()) {
-    appConfig = {
-      proxy_url: "http://localhost:5006",
-      token_prefix: "/user22334455/",
-      local_listen_port: 5006
-    };
-    console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
-    appConfig = normalizeConfig(appConfig);
-    onConfig(appConfig);
-  } else {
-    let moduleUrl;
-    if (import.meta?.url) {
-      moduleUrl = import.meta.url;
-    } else if (typeof __filename !== "undefined") {
-      moduleUrl = "file://" + __filename;
+    if (!isNode()) {
+        appConfig = {
+            proxy_url: "http://localhost:5006",
+            token_prefix: "/user22334455/",
+            local_listen_port: 5006
+        };
+        console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
+        appConfig = normalizeConfig(appConfig);
+        onConfig(appConfig);
     } else {
-      moduleUrl = "file://";
+        let moduleUrl;
+        if (import.meta?.url) {
+            moduleUrl = import.meta.url;
+        } else if (typeof __filename !== "undefined") {
+            moduleUrl = "file://" + __filename;
+        } else {
+            moduleUrl = "file://";
+        }
+        let nodeRequire = createRequire(moduleUrl)("fs");
+        try {
+            let configText = nodeRequire.readFileSync("./config.json", "utf8");
+            appConfig = JSON.parse(configText);
+            console.log(
+                "Configuration loaded:",
+                appConfig.proxy_url,
+                "token configured:",
+                Boolean(appConfig.token_prefix)
+            );
+            appConfig = normalizeConfig(appConfig);
+            onConfig(appConfig);
+        } catch (error) {
+            console.error("Error loading the configuration file:", error);
+        }
     }
-    let nodeRequire = createRequire(moduleUrl)("fs");
-    try {
-      let configText = nodeRequire.readFileSync("./config.json", "utf8");
-      appConfig = JSON.parse(configText);
-      console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
-      appConfig = normalizeConfig(appConfig);
-      onConfig(appConfig);
-    } catch (error) {
-      console.error("Error loading the configuration file:", error);
-    }
-  }
 }
 /** Return the cached config, or a conservative default when not loaded yet. */
 function getConfig() {
-  if (isNode()) {
-    if (appConfig === undefined) {
-      return {
-        proxy_url: globalThis.proxy_url || "http://localhost:5006",
-        local_listen_port: globalThis.local_listen_port || 5006,
-        token_prefix: globalThis.token_prefix || "/user22334455/"
-      };
+    if (isNode()) {
+        if (appConfig === undefined) {
+            return {
+                proxy_url: globalThis.proxy_url || "http://localhost:5006",
+                local_listen_port: globalThis.local_listen_port || 5006,
+                token_prefix: globalThis.token_prefix || "/user22334455/"
+            };
+        } else {
+            if (!("token_prefix" in appConfig)) {
+                appConfig.token_prefix =
+                    globalThis.token_prefix || (process.env.NODE_ENV !== "test" ? "/user22334455/" : undefined);
+            }
+            return appConfig;
+        }
     } else {
-      if (!("token_prefix" in appConfig)) {
-        appConfig.token_prefix =
-          globalThis.token_prefix ||
-          (process.env.NODE_ENV !== "test" ? "/user22334455/" : undefined);
-      }
-      return appConfig;
+        appConfig = {
+            proxy_url: globalThis.proxy_url,
+            token_prefix: globalThis.token_prefix,
+            local_listen_port: 443
+        };
+        appConfig = normalizeConfig(appConfig);
+        return appConfig;
     }
-  } else {
-    appConfig = {
-      proxy_url: globalThis.proxy_url,
-      token_prefix: globalThis.token_prefix,
-      local_listen_port: 443
-    };
-    appConfig = normalizeConfig(appConfig);
-    return appConfig;
-  }
 }
 // Hosts whose login pages need the special handling in response.mjs.
 var loginHosts = ["telegram.org"];
 
 /** Return true when the target host is configured as a login host. */
 function isLoginHost(url) {
-  let matched = false;
-  loginHosts.forEach(host => {
-    if (url.includes(host)) {
-      matched = true;
-    }
-  });
-  return matched;
+    let matched = false;
+    loginHosts.forEach((host) => {
+        if (url.includes(host)) {
+            matched = true;
+        }
+    });
+    return matched;
 }
 // Sites that need to bypass the normal proxy rewrite path.
-var specialSitePatterns = [
-  "telegram.org/service_worker.js",
-  "elcomercio.pe",
-  "exchangebank.com"
-];
+var specialSitePatterns = ["telegram.org/service_worker.js", "elcomercio.pe", "exchangebank.com"];
 
 /** Return true when the URL matches a special-site compatibility pattern. */
 function isSpecialSite(url) {
-  if (!url || typeof url != "string") {
-    return false;
-  }
-  let matched = false;
-  specialSitePatterns.map(pattern => {
-    if (url.includes(pattern)) {
-      matched = true;
+    if (!url || typeof url != "string") {
+        return false;
     }
-  });
-  return matched;
+    let matched = false;
+    specialSitePatterns.map((pattern) => {
+        if (url.includes(pattern)) {
+            matched = true;
+        }
+    });
+    return matched;
 }
-
 
 export { isNodeEnvironment, normalizeConfig, loadConfig, getConfig, isLoginHost, isSpecialSite };

@@ -7,6 +7,8 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "format": "prettier --write \"src/**/*.mjs\" \"scripts/*.mjs\" deobfuscated/client.js deobfuscated/service-worker.js",
+    "format:check": "prettier --check \"src/**/*.mjs\" \"scripts/*.mjs\" deobfuscated/client.js deobfuscated/service-worker.js",
     "wrangler-login": "wrangler login",
     "deploy-cf-worker": "echo 'Deploy to Cloudflare with: wrangler deploy --config wrangler.worker.jsonc' && wrangler deploy --config wrangler.worker.jsonc",
     "deploy-cf-page": "echo 'Deploy to Cloudflare with: wrangler pages deploy' && wrangler pages deploy --branch=main"
@@ -17,6 +19,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "prettier": "^3.6.2",
     "wrangler": "^4.72.0"
   }
 }

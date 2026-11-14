@@ -2114,7 +2114,12 @@ function loadConfig(onConfig) {
     try {
       let configText = nodeRequire.readFileSync("./config.json", "utf8");
       appConfig = JSON.parse(configText);
-      console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
+      console.log(
+        "Configuration loaded:",
+        appConfig.proxy_url,
+        "token configured:",
+        Boolean(appConfig.token_prefix)
+      );
       appConfig = normalizeConfig(appConfig);
       onConfig(appConfig);
     } catch (error) {
@@ -2156,11 +2161,7 @@ function isLoginHost(url) {
   });
   return matched;
 }
-var specialSitePatterns = [
-  "telegram.org/service_worker.js",
-  "elcomercio.pe",
-  "exchangebank.com"
-];
+var specialSitePatterns = ["telegram.org/service_worker.js", "elcomercio.pe", "exchangebank.com"];
 function isSpecialSite(url) {
   if (!url || typeof url != "string") {
     return false;
@@ -2444,1510 +2445,1674 @@ var client_js_default = `/*
  * This is a reverse-engineered equivalent, not the original source.
  * See README.md in this directory for scope and limitations.
  */
-;
 (function () {
-  if (!window.siteproxy_injected_flag) {
-    window.siteproxy_injected_flag = true;
-    try {
-      console.log("[siteproxy] Injected script start");
-      if (window.siteproxyLog) {
-        window.siteproxyLog("[siteproxy] injected script starting");
-      }
-      window.addEventListener("popstate", function (event) {
-        if (window.siteproxyLog) {
-          window.siteproxyLog("[siteproxy] popstate", window.location.href);
-        }
-      });
-      window.addEventListener("hashchange", function (event) {
-        if (window.siteproxyLog) {
-          window.siteproxyLog("[siteproxy] hashchange", event.newURL);
-        }
-      });
-      window.___URL = window.URL;
-      (function () {
-        if (typeof Proxy === "undefined") {
-          window.Proxy = function (target, handler) {
-            console.warn("Proxy unsupported; falling back to direct overrides");
-            return target;
-          };
-        }
-        function rewriteUrlFallback(url) {
-          if (!url || url.startsWith(proxy_url_prefix)) {
-            return url;
-          }
-          const proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-          let strippedProxy = false;
-          if (url.startsWith(config_proxy_url)) {
-            url = url.substring(config_proxy_url.length);
-            strippedProxy = true;
-          } else if (url.startsWith(config_proxy_url.replace("http://", "https://"))) {
-            url = url.substring(config_proxy_url.replace("http://", "https://").length);
-            strippedProxy = true;
-          } else if (url.startsWith("//" + proxyHost)) {
-            url = url.substring(("//" + proxyHost).length);
-            strippedProxy = true;
-          }
-          if (url.match(new RegExp("^[a-z]+://", "i"))) {
-            const protocol = url.split("://")[0].toLowerCase();
-            if (protocol !== "http" && protocol !== "https" && protocol !== "ftp") {
-              return url;
-            }
-          }
-          if (url.startsWith("data:")) {
-            return url;
-          }
-          if (url.match(new RegExp("ftp://", "i"))) {
-            return url;
-          }
-          if (url.match(new RegExp("^https?://", "i"))) {
-            return url;
-          }
-          const absoluteUrlPattern = new RegExp("()(https?://|//)([^\\\\s]+)", "g");
-          let result = "";
-          let lastIndex = 0;
-          let match;
-          let replaced = false;
-          while ((match = absoluteUrlPattern.exec(url)) !== null) {
-            replaced = true;
-            const matchIndex = match.index;
-            const scheme = match[2];
-            const rest = match[3];
-            result += url.substring(lastIndex, matchIndex);
-            const normalizedProtocol = scheme === "//" ? "https" : scheme.replace("://", "").toLowerCase();
-            const rewritten = proxy_url_prefix + normalizedProtocol + "/" + rest;
-            result += rewritten;
-            lastIndex = absoluteUrlPattern.lastIndex;
-          }
-          result += url.substring(lastIndex);
-          url = result;
-          let proxyBase = proxy_url_prefix + proxy_real_protocol + "/" + proxy_real_host;
-          let proxyPrefix = proxy_url_prefix;
-          if (url.startsWith("//")) {
-            url = proxyPrefix + "/https/" + url.slice(2);
-            url = url.replace("//https", "/https");
-          } else if (url.startsWith("/") && !strippedProxy) {
-            url = proxyBase + url;
-          }
-          if (url.match(new RegExp("^[a-z]+://", "i")) && !replaced) {
-            return url;
-          }
-          return url;
-        }
-        window.siteproxyRegReplacementFallback = rewriteUrlFallback;
-        function removeProxyPrefixFallback(url) {
-          if (!url) {
-            return url;
-          }
-          if (url.startsWith(proxy_url_prefix)) {
-            url = url.replace(proxy_url_prefix, "");
-          }
-          if (url.match(new RegExp("^[a-z]+://", "i"))) {
-            return url;
-          }
-          let tokenPrefix = config_token_prefix;
-          if (tokenPrefix.startsWith("/")) {
-            tokenPrefix = tokenPrefix.substring(1);
-          }
-          if (url.startsWith(tokenPrefix)) {
-            url = url.substring(tokenPrefix.length);
-          }
-          let protocol = url.split("/")[0].toLowerCase();
-          if (protocol === "http" || protocol === "https") {
-            url = url.replace(protocol + "/", protocol + "://");
-          } else {
-            url = proxy_real_protocol + "://" + proxy_real_host + "/" + url;
-          }
-          return url;
-        }
-        window.removeProxyPrefixFallback = removeProxyPrefixFallback;
-        window.removeProxyPrefix = url => window.urlMeta.unrewrite(url);
-        function rewriteUrl(url, protocol, host) {
-          if (!url.startsWith(config_proxy_url)) {
-            return removeProxyPrefixFallback(url);
-          }
-          let path = url.replace(config_proxy_url, "").replace(new RegExp("^/+", ""), "");
-          let prefix = "p";
-          while (true) {
-            if (path.startsWith(prefix)) {
-              path = path.substring(prefix.length);
-            } else if (path.startsWith("/" + prefix)) {
-              path = path.substring(1 + prefix.length);
-            } else {
-              break;
-            }
-          }
-          let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
-          while (true) {
-            if (path.startsWith(tokenPrefix)) {
-              path = path.substring(tokenPrefix.length);
-            } else if (path.startsWith("/" + tokenPrefix)) {
-              path = path.substring(1 + tokenPrefix.length);
-            } else {
-              break;
-            }
-          }
-          path = path.replace(new RegExp("^/+", ""), "");
-          if (!path) {
-            return protocol + "://" + host + "/";
-          }
-          const protocolMatch = path.match(new RegExp("^(http|https|ftp|file|data|javascript|mailto|tel|sms|ssh|vbscript|about|chrome|view-source|webcal|content)/", "i"));
-          if (protocolMatch) {
-            const scheme = protocolMatch[1].toLowerCase();
-            let rest = path.substring(protocolMatch[0].length).replace(new RegExp("^/+", ""), "");
-            const absoluteUrl = scheme + "://" + rest;
-            try {
-              const parsedUrl = new URL(absoluteUrl);
-              if (parsedUrl.hostname === "localhost") {
-                return url;
-              }
-              return parsedUrl.href;
-            } catch (error) {
-              console.error("URL unrewrite inner error:", error);
-              const pathStart = rest.indexOf("/") !== -1 ? rest.indexOf("/") : rest.length;
-              const hostPart = rest.substring(0, pathStart);
-              const pathPart = pathStart < rest.length ? "/" + rest.substring(pathStart).replace(new RegExp("^/+", ""), "") : "";
-              return scheme + "://" + hostPart + pathPart;
-            }
-          } else {
-            const rootPath = "/" + path.replace(new RegExp("^/+", ""), "");
-            return protocol + "://" + host + rootPath;
-          }
-        }
-        window.getRefererFromLocation = rewriteUrl;
-        class URLMeta {
-          constructor(href = window.location.href, frameName = "") {
-            this.baseUrl = new URL(removeProxyPrefixFallback(href));
-            this.frameName = frameName;
-          }
-          rewrite(input) {
-            const originalValue = input;
-            if (input && typeof input === "object" && input.href && typeof input.href === "string") {
-              input = input.href;
-            } else if (input instanceof URL) {
-              input = input.href;
-            }
-            if (typeof input !== "string") {
-              return originalValue;
-            }
-            const value = input;
+    if (!window.siteproxy_injected_flag) {
+        window.siteproxy_injected_flag = true;
+        try {
+            console.log("[siteproxy] Injected script start");
             if (window.siteproxyLog) {
-              window.siteproxyLog("[URLMeta.rewrite] input:", input);
+                window.siteproxyLog("[siteproxy] injected script starting");
             }
-            if (input.indexOf("http://localhost:5006/results?search_query=test") != -1) {}
-            if (input.startsWith("data:")) {
-              return input;
-            }
-            if (input.match(new RegExp("^data:", "i"))) {
-              return input;
-            }
-            try {
-              if (!input || input.startsWith(proxy_url_prefix)) {
-                return input;
-              }
-              if (config_token_prefix && input.startsWith(config_token_prefix)) {
-                return input;
-              }
-              if (input.includes(" ")) {
-                return rewriteUrlFallback(input);
-              }
-              if (input.match(new RegExp("^[a-z]+://", "i"))) {
-                const protocol = input.split("://")[0].toLowerCase();
-                if (!["http", "https"].includes(protocol)) {
-                  return input;
-                }
-              }
-              if (input.startsWith("//")) {
-                const proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-                if (input.startsWith("//" + proxyHost)) {
-                  return value;
-                }
-                input = "https:" + input;
-              }
-              let host = "";
-              const schemeIndex = input.indexOf("://");
-              if (schemeIndex !== -1) {
-                host = input.slice(schemeIndex + 3);
-              } else if (input.startsWith("//")) {
-                host = input.slice(2);
-              }
-              if (host) {
-                const pathStart = host.search(new RegExp("[/?#]", ""));
-                if (pathStart !== -1) {
-                  host = host.slice(0, pathStart);
-                }
-              }
-              let portMatch = host ? host.match(new RegExp(":(\\\\d{1,5})$", "")) : null;
-              let port = portMatch ? portMatch[1] : "";
-              let parsedUrl = new URL(input, this.baseUrl.href);
-              let proxyHost2 = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-              if (proxyHost2.endsWith("/")) {
-                proxyHost2 = proxyHost2.slice(0, -1);
-              }
-              if (parsedUrl.origin === window.location.origin || parsedUrl.host === proxyHost2) {
-                const tokenPrefix = config_token_prefix || "";
-                if (tokenPrefix && parsedUrl.pathname.startsWith(tokenPrefix)) {
-                  return value;
-                }
+            window.addEventListener("popstate", function (event) {
                 if (window.siteproxyLog) {
-                  window.siteproxyLog("[URLMeta.rewrite] proxy origin missing token prefix", parsedUrl.href, tokenPrefix);
+                    window.siteproxyLog("[siteproxy] popstate", window.location.href);
                 }
-                if (parsedUrl.protocol === "blob:") {
-                  return value;
-                }
-                const proxyProtocol = proxy_real_protocol;
-                const proxyRealHost = proxy_real_host;
-                const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
-                const hostPath = proxyRealHost + path;
-                const rewritten = proxy_url_prefix + proxyProtocol + "/" + hostPath;
+            });
+            window.addEventListener("hashchange", function (event) {
                 if (window.siteproxyLog) {
-                  window.siteproxyLog("[URLMeta.rewrite] output:", rewritten);
+                    window.siteproxyLog("[siteproxy] hashchange", event.newURL);
                 }
-                return rewritten;
-              }
-              if (this.isSpecialScheme(parsedUrl.protocol)) {
-                return value;
-              }
-              let targetProtocol = parsedUrl.protocol.replace(":", "");
-              let targetHost = parsedUrl.hostname;
-              const defaultPort = targetProtocol === "http" ? "80" : "443";
-              if (port) {
-                targetHost += ":" + port;
-              } else if (parsedUrl.port && parsedUrl.port !== defaultPort) {
-                targetHost += ":" + parsedUrl.port;
-              }
-              let path2 = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
-              let hostPath2 = targetHost + path2;
-              const rewritten2 = proxy_url_prefix + targetProtocol + "/" + hostPath2;
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[URLMeta.rewrite] output:", rewritten2);
-              }
-              return rewritten2;
-            } catch (error) {
-              console.error("URL rewrite error:", error);
-              return rewriteUrlFallback(value);
-            }
-          }
-          isSpecialScheme(url) {
-            return ["blob:", "javascript:", "mailto:", "#", "about:", "chrome:", "data:", "ftp:", "file:", "tel:", "sms:", "view-source:", "webcal:", "content:", "ssh:", "vbscript:"].some(prefix => url.startsWith(prefix));
-          }
-          unrewrite(input) {
-            try {
-              const originalValue = input;
-              if (input && typeof input === "object" && input.href && typeof input.href === "string") {
-                input = input.href;
-              } else if (input instanceof URL) {
-                input = input.href;
-              }
-              if (typeof input !== "string") {
-                return originalValue;
-              }
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[URLMeta.unrewrite] input:", input);
-              }
-              if (!input.startsWith(proxy_url_prefix)) {
-                try {
-                  const parsedUrl = new URL(input);
-                  if (parsedUrl.origin === window.location.origin) {
-                    const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
-                    const absoluteUrl = proxy_real_protocol + "://" + proxy_real_host + path;
-                    if (window.siteproxyLog) {
-                      window.siteproxyLog("[URLMeta.unrewrite] output (base path):", absoluteUrl);
+            });
+            window.___URL = window.URL;
+            (function () {
+                if (typeof Proxy === "undefined") {
+                    window.Proxy = function (target, handler) {
+                        console.warn("Proxy unsupported; falling back to direct overrides");
+                        return target;
+                    };
+                }
+                function rewriteUrlFallback(url) {
+                    if (!url || url.startsWith(proxy_url_prefix)) {
+                        return url;
                     }
-                    return absoluteUrl;
-                  }
-                } catch (error) {
-                  console.error("URL origin check error:", error);
-                }
-                return input;
-              }
-              let url = input.replace(proxy_url_prefix, "");
-              let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[URLMeta.unrewrite] proxy_url_prefix:", proxy_url_prefix, "tokenShort:", tokenPrefix);
-              }
-              while (true) {
-                if (url.startsWith(tokenPrefix)) {
-                  url = url.substring(tokenPrefix.length);
-                } else if (url.startsWith("/" + tokenPrefix)) {
-                  url = url.substring(1 + tokenPrefix.length);
-                } else {
-                  break;
-                }
-              }
-              url = url.replace(new RegExp("^/+", ""), "");
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[URLMeta.unrewrite] clean after stripping:", url);
-              }
-              if (!url) {
-                return proxy_real_protocol + "://" + proxy_real_host + "/";
-              }
-              const protocolMatch = url.match(new RegExp("^(http|https|ftp|file|data|javascript|mailto|tel|sms|ssh|vbscript|about|chrome|view-source|webcal|content)/", "i"));
-              if (protocolMatch) {
-                const scheme = protocolMatch[1].toLowerCase();
-                const rest = url.substring(protocolMatch[0].length);
-                const absoluteUrl = scheme + "://" + rest;
-                try {
-                  const parsedUrl = new URL(absoluteUrl);
-                  if (parsedUrl.hostname === "localhost") {
-                    return input;
-                  }
-                  const href = parsedUrl.href;
-                  if (window.siteproxyLog) {
-                    window.siteproxyLog("[URLMeta.unrewrite] output:", href);
-                  }
-                  return href;
-                } catch (error) {
-                  console.error("URL unrewrite inner error:", error);
-                  const pathStart = rest.indexOf("/") !== -1 ? rest.indexOf("/") : rest.length;
-                  const host = rest.substring(0, pathStart);
-                  const path = pathStart < rest.length ? "/" + rest.substring(pathStart).replace(new RegExp("^/+", ""), "") : "";
-                  const url = scheme + "://" + host + path;
-                  if (window.siteproxyLog) {
-                    window.siteproxyLog("[URLMeta.unrewrite] output fallback:", url);
-                  }
-                  return url;
-                }
-              } else {
-                const rootPath = "/" + url.replace(new RegExp("^/+", ""), "");
-                const defaultUrl = proxy_real_protocol + "://" + proxy_real_host + rootPath;
-                if (window.siteproxyLog) {
-                  window.siteproxyLog("[URLMeta.unrewrite] output default:", defaultUrl);
-                }
-                return defaultUrl;
-              }
-            } catch (error) {
-              console.error("URL unrewrite error:", error);
-              return removeProxyPrefixFallback(input);
-            }
-          }
-        }
-        window.urlMeta = new URLMeta();
-        function getHostFromProxyPrefixedURL(url) {
-          return new URLMeta().unrewrite(url).split("/")[2] || proxy_real_host;
-        }
-        window.getHostFromProxyPrefixedURL = getHostFromProxyPrefixedURL;
-        function getPathnameFromProxyPrefixedURL(url) {
-          if (!url || typeof url !== "string") {
-            return "/";
-          }
-          if (!url.startsWith(proxy_url_prefix)) {
-            return "/";
-          }
-          try {
-            const unrewritten = window.urlMeta.unrewrite(url);
-            if (unrewritten.startsWith(proxy_url_prefix)) {
-              return "/";
-            }
-            const parsedUrl = new URL(unrewritten);
-            return parsedUrl.pathname || "/";
-          } catch (error) {
-            console.error("getPathnameFromProxyPrefixedURL error:", error);
-            const rest = url.substring(proxy_url_prefix.length);
-            const parts = rest.split("/");
-            if (parts.length > 2) {
-              const path = parts.slice(2).join("/").replace(new RegExp("^/+", ""), "");
-              return "/" + path;
-            }
-            return "/";
-          }
-        }
-        window.getPathnameFromProxyPrefixedURL = getPathnameFromProxyPrefixedURL;
-        function getProtocolFromProxyPrefixedURL(url) {
-          if (!url || typeof url !== "string") {
-            return proxy_real_protocol;
-          }
-          const unrewritten = new URLMeta().unrewrite(url);
-          if (unrewritten.startsWith(proxy_url_prefix)) {
-            return proxy_real_protocol;
-          }
-          try {
-            return new URL(unrewritten).protocol.replace(":", "");
-          } catch (error) {
-            console.error("getProtocolFromProxyPrefixedURL error:", error);
-            return proxy_real_protocol;
-          }
-        }
-        window.getProtocolFromProxyPrefixedURL = getProtocolFromProxyPrefixedURL;
-        function setProtocolFromProxyPrefixedURL(url, protocol) {
-          if (!url || typeof url !== "string") {
-            return url;
-          }
-          if (!url.startsWith(proxy_url_prefix)) {
-            return url;
-          }
-          try {
-            const unrewritten = window.urlMeta.unrewrite(url);
-            const parsedUrl = new URL(unrewritten);
-            if (protocol) {
-              if (protocol !== "http" && protocol !== "https") {
-                throw new Error("Invalid protocol: " + protocol);
-              }
-              parsedUrl.protocol = protocol + ":";
-            }
-            const host = parsedUrl.hostname + (parsedUrl.port ? ":" + parsedUrl.port : "");
-            const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
-            return proxy_url_prefix + parsedUrl.protocol.replace(":", "") + "/" + host + path;
-          } catch (error) {
-            console.error("setProtocol error:", error);
-            const rest = url.substring(proxy_url_prefix.length);
-            const parts = rest.split("/");
-            if (parts.length >= 1) {
-              parts[0] = protocol || parts[0];
-              return proxy_url_prefix + parts.join("/");
-            }
-            return url;
-          }
-        }
-        window.setProtocolFromProxyPrefixedURL = setProtocolFromProxyPrefixedURL;
-      })();
-      (function () {
-        var originalWindowOpen = window.open;
-        window.open = new Proxy(originalWindowOpen, {
-          apply(callback, thisArg, args) {
-            try {
-              let [url, target, features] = args;
-              args[0] = window.urlMeta.rewrite(url);
-              return Reflect.apply(callback, thisArg, args);
-            } catch (error) {
-              console.error("window.open trap error:", error);
-              return originalWindowOpen.apply(thisArg, args);
-            }
-          }
-        });
-        var originalPushState = History.prototype.pushState;
-        var originalReplaceState = History.prototype.replaceState;
-        if (window.siteproxyLog) {
-          window.siteproxyLog("[siteproxy] Overriding History.pushState/replaceState");
-        }
-        console.log("[siteproxy] Overriding History.pushState/replaceState");
-        if (window.self === window.top) {
-          History.prototype.pushState = function (state, title, url) {
-            try {
-              console.log("[siteproxy] pushState called", url);
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[pushState] original url:", url);
-              }
-              url = window.urlMeta.rewrite(url);
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[pushState] rewritten url:", url);
-              }
-              return originalPushState.call(this, state, title, url);
-            } catch (error) {
-              console.error("pushState trap error:", error);
-              return originalPushState.call(this, state, title, url);
-            }
-          };
-          History.prototype.replaceState = function (state, title, url) {
-            try {
-              console.log("[siteproxy] replaceState called", url);
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[replaceState] original url:", url);
-              }
-              url = window.urlMeta.rewrite(url);
-              if (window.siteproxyLog) {
-                window.siteproxyLog("[replaceState] rewritten url:", url);
-              }
-              return originalReplaceState.call(this, state, title, url);
-            } catch (error) {
-              console.error("replaceState trap error:", error);
-              return originalReplaceState.call(this, state, title, url);
-            }
-          };
-        }
-        History.prototype.___pushState = originalPushState;
-        History.prototype.___replaceState = originalReplaceState;
-        const originalLocation = window.location;
-        function isInvalidLocationValue(value) {
-          if (value == null) {
-            return true;
-          }
-          if (typeof value === "object" && !(value instanceof URL)) {
-            try {
-              return String(value) === "[object Object]";
-            } catch (error) {
-              return true;
-            }
-          }
-          if (typeof value === "string" && (value === "[object Object]" || value === "undefined" || value === "null")) {
-            return true;
-          }
-          return false;
-        }
-        class LocationWrapper {
-          constructor(location) {
-            this.originalLocation = location;
-          }
-          toString() {
-            return window.urlMeta.unrewrite(this.originalLocation.href);
-          }
-          assign(value) {
-            if (isInvalidLocationValue(value)) {
-              console.warn("[LocationWrapper.assign] rejecting non-URL value:", value);
-              return;
-            }
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.assign] original url:", value);
-            }
-            const rewritten = window.urlMeta.rewrite(value);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.assign] rewritten url:", rewritten);
-            }
-            if (rewritten === this.originalLocation.href) {
-              return;
-            }
-            this.originalLocation.assign(rewritten);
-          }
-          reload(force = false) {
-            this.originalLocation.reload(force);
-          }
-          replace(value) {
-            if (isInvalidLocationValue(value)) {
-              console.warn("[LocationWrapper.replace] rejecting non-URL value:", value);
-              return;
-            }
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.replace] original url:", value);
-            }
-            const rewritten = window.urlMeta.rewrite(value);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.replace] rewritten url:", rewritten);
-            }
-            if (rewritten === this.originalLocation.href) {
-              return;
-            }
-            this.originalLocation.replace(rewritten);
-          }
-          get href() {
-            const href = window.urlMeta.unrewrite(this.originalLocation.href);
-            return href;
-          }
-          set href(value) {
-            if (isInvalidLocationValue(value)) {
-              console.warn("[LocationWrapper.set href] rejecting non-URL value:", value);
-              return;
-            }
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.set href] original value:", value);
-            }
-            const rewritten = window.urlMeta.rewrite(value);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[LocationWrapper.set href] rewritten:", rewritten);
-            }
-            if (rewritten === this.originalLocation.href) {
-              return;
-            }
-            this.originalLocation.href = rewritten;
-          }
-          get origin() {
-            return proxy_real_protocol + "://" + proxy_real_host;
-          }
-          get protocol() {
-            return getProtocolFromProxyPrefixedURL(this.originalLocation.href) + ":";
-          }
-          set protocol(value) {
-            const protocol = value.replace(":", "");
-            const newHref = setProtocolFromProxyPrefixedURL(this.originalLocation.href, protocol);
-            if (newHref === this.originalLocation.href) {
-              return;
-            }
-            this.originalLocation.href = newHref;
-          }
-          get pathname() {
-            return getPathnameFromProxyPrefixedURL(this.originalLocation.href);
-          }
-          set pathname(value) {}
-          get host() {
-            return getHostFromProxyPrefixedURL(this.originalLocation.href);
-          }
-          set host(value) {}
-          get search() {
-            return this.originalLocation.search;
-          }
-          set search(value) {}
-          get hash() {
-            return this.originalLocation.hash;
-          }
-          set hash(value) {
-            this.originalLocation.hash = value;
-          }
-          get hostname() {
-            let host = getHostFromProxyPrefixedURL(this.originalLocation.href);
-            const colonIndex = host.indexOf(":");
-            if (colonIndex !== -1) {
-              host = host.substring(0, colonIndex);
-            }
-            return host;
-          }
-          set hostname(value) {}
-          get port() {
-            const host = getHostFromProxyPrefixedURL(this.originalLocation.href);
-            const colonIndex = host.indexOf(":");
-            let port = "";
-            if (colonIndex !== -1) {
-              port = host.substring(colonIndex + 1);
-            }
-            return port;
-          }
-          set port(value) {}
-        }
-        let locationWrapper = new LocationWrapper(originalLocation);
-        if (window.siteproxyLog) {
-          window.siteproxyLog("[siteproxy] Creating LocationWrapper and assigning to window.___location");
-        }
-        console.log("[siteproxy] Creating LocationWrapper and assigning to window.___location");
-        window.___location = locationWrapper;
-        document.___location = window.___location;
-        Object.defineProperty(window, "___location", {
-          set: function (value) {
-            if (isInvalidLocationValue(value)) {
-              console.warn("[window.___location setter] rejecting non-URL value:", value);
-              return;
-            }
-            const stringValue = String(value);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[window.___location setter] original:", stringValue);
-            }
-            const rewritten = window.urlMeta.rewrite(stringValue);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[window.___location setter] rewritten:", rewritten);
-            }
-            if (rewritten === locationWrapper.originalLocation.href) {
-              return;
-            }
-            locationWrapper.originalLocation.href = rewritten;
-          },
-          get: function () {
-            return locationWrapper;
-          },
-          configurable: true
-        });
-        Object.defineProperty(document, "___location", {
-          set: function (value) {
-            if (isInvalidLocationValue(value)) {
-              console.warn("[document.___location setter] rejecting non-URL value:", value);
-              return;
-            }
-            const stringValue = String(value);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[document.___location setter] original:", stringValue);
-            }
-            const rewritten = window.urlMeta.rewrite(stringValue);
-            if (window.siteproxyLog) {
-              window.siteproxyLog("[document.___location setter] rewritten:", rewritten);
-            }
-            if (rewritten === locationWrapper.originalLocation.href) {
-              return;
-            }
-            locationWrapper.originalLocation.href = rewritten;
-          },
-          get: function () {
-            return locationWrapper;
-          },
-          configurable: true
-        });
-        window.___location = new Proxy(window.___location, {
-          get(target, property) {
-            if (property in target) {
-              const property = target[property];
-              if (typeof property === "function") {
-                return property.bind(target);
-              } else {
-                return property;
-              }
-            }
-            return originalLocation[property];
-          },
-          set(target, property, value) {
-            if (property in target) {
-              target[property] = value;
-              return true;
-            }
-            originalLocation[property] = value;
-            return true;
-          }
-        });
-        Object.defineProperty(document, "URL", {
-          get() {
-            return window.___location.href;
-          },
-          set(value) {
-            window.___location.href = window.urlMeta.rewrite(value);
-          },
-          configurable: true
-        });
-        try {
-          delete document.___domain;
-          Object.defineProperty(document, "___domain", {
-            get: function () {
-              return getHostFromProxyPrefixedURL(document.URL);
-            },
-            set: function (value) {},
-            configurable: true
-          });
-        } catch (domainError) {
-          console.warn("Failed to define document.___domain:", domainError);
-        }
-        try {
-          Object.defineProperty(document, "domain", {
-            get: function () {
-              return getHostFromProxyPrefixedURL(document.URL);
-            },
-            set: function (value) {},
-            configurable: true
-          });
-        } catch (domainError2) {
-          console.warn("Failed to define document.domain:", domainError2);
-        }
-        try {
-          delete navigator.___serviceWorker;
-          Object.defineProperty(navigator, "___serviceWorker", {
-            value: (() => {
-              const blockedError = new DOMException("Service worker registration blocked by proxy", "NotAllowedError");
-              const neverPromise = new Promise((resolve, reject) => {});
-              neverPromise.catch(() => {});
-              const serviceWorkerStub = {
-                controller: null,
-                ready: neverPromise,
-                onmessage: null,
-                oncontrollerchange: null,
-                register: function (scriptURL, options) {
-                  return Promise.reject(blockedError);
-                },
-                getRegistrations: function () {
-                  return Promise.resolve([]);
-                },
-                addEventListener: function (eventType, listener, options) {},
-                removeEventListener: function (eventType, listener, options) {},
-                dispatchEvent: function (event) {
-                  return true;
-                }
-              };
-              Object.defineProperty(serviceWorkerStub, "controller", {
-                value: null,
-                writable: false,
-                configurable: false
-              });
-              return serviceWorkerStub;
-            })(),
-            writable: false,
-            configurable: true
-          });
-        } catch (serviceWorkerError) {
-          console.warn("Failed to define navigator.___serviceWorker:", serviceWorkerError);
-        }
-        try {
-          delete document.___requestStorageAccessFor;
-          Object.defineProperty(document, "___requestStorageAccessFor", {
-            value: function () {
-              return Promise.reject(new DOMException("requestStorageAccessFor blocked by proxy", "NotAllowedError"));
-            },
-            writable: false,
-            configurable: true
-          });
-        } catch (storageAccessError) {
-          console.warn("Failed to define document.___requestStorageAccessFor:", storageAccessError);
-        }
-        ["HTMLScriptElement", "HTMLImageElement", "HTMLIFrameElement"].forEach(elementName => {
-          const prototype = window[elementName]?.prototype;
-          if (prototype) {
-            const descriptor = Object.getOwnPropertyDescriptor(prototype, "src");
-            if (descriptor && descriptor.set) {
-              Object.defineProperty(prototype, "src", {
-                get: descriptor.get,
-                set: function (value) {
-                  const rewritten = window.urlMeta.rewrite(value);
-                  descriptor.set.call(this, rewritten);
-                },
-                configurable: true,
-                enumerable: descriptor.enumerable
-              });
-            }
-          }
-        });
-        if (typeof window.fetch === "function") {
-          var originalFetch = window.fetch;
-          window.fetch = new Proxy(originalFetch, {
-            apply(callback, thisArg, args) {
-              try {
-                let [input, init] = args;
-                const referer = getRefererFromLocation(window.location.href, proxy_real_protocol, proxy_real_host);
-                const headers = init ? init.headers ? new Headers(init.headers) : new Headers() : new Headers();
-                headers.set("siteproxy-target-protocol", proxy_real_protocol);
-                headers.set("siteproxy-target-host", proxy_real_host);
-                headers.set("siteproxy-real-referer", referer);
-                headers.set("siteproxy-window-location-pathname", window.___location.pathname);
-                let requestInput = input;
-                try {
-                  if (typeof input === "string") {
-                    requestInput = window.urlMeta.rewrite(input);
-                  } else if (input instanceof Request) {
-                    requestInput = new Request(window.urlMeta.rewrite(input.url), init || input);
-                  } else if (input instanceof URL) {
-                    requestInput = window.urlMeta.rewrite(input.href);
-                  }
-                } catch (error) {
-                  requestInput = input;
-                }
-                args[0] = requestInput;
-                if (init) {
-                  init.headers = headers;
-                } else {
-                  args[1] = {
-                    headers: headers
-                  };
-                }
-                return Reflect.apply(callback, thisArg, args);
-              } catch (error) {
-                console.error("fetch trap error:", error);
-                if (args[1]) {
-                  const headers = args[1].headers ? new Headers(args[1].headers) : new Headers();
-                  headers.set("siteproxy-target-protocol", proxy_real_protocol);
-                  headers.set("siteproxy-target-host", proxy_real_host);
-                  args[1].headers = headers;
-                } else {
-                  args[1] = {
-                    headers: new Headers()
-                  };
-                  args[1].headers.set("siteproxy-target-protocol", proxy_real_protocol);
-                  args[1].headers.set("siteproxy-target-host", proxy_real_host);
-                }
-                return Reflect.apply(callback, thisArg, args);
-              }
-            }
-          });
-        }
-        var originalXhrOpen = XMLHttpRequest.prototype.open;
-        XMLHttpRequest.prototype.open = function (method, url, ...args) {
-          try {
-            url = window.urlMeta.rewrite(url);
-            originalXhrOpen.call(this, method, url, ...args);
-            this.setRequestHeader("siteproxy-target-protocol", proxy_real_protocol);
-            this.setRequestHeader("siteproxy-target-host", proxy_real_host);
-            const referer = getRefererFromLocation(window.location.href, proxy_real_protocol, proxy_real_host);
-            this.setRequestHeader("siteproxy-real-referer", referer);
-            this.setRequestHeader("siteproxy-window-location-pathname", window.___location.pathname);
-          } catch (error) {
-            console.error("XHR open trap error:", error);
-            originalXhrOpen.call(this, method, url, ...args);
-          }
-        };
-        if (typeof navigator.sendBeacon === "function") {
-          var originalSendBeacon = navigator.sendBeacon;
-          navigator.sendBeacon = function (url, ...data) {
-            try {
-              return originalSendBeacon.call(navigator, window.urlMeta.rewrite(String(url)), ...data);
-            } catch (error) {
-              console.error("sendBeacon trap error:", error);
-              return originalSendBeacon.call(navigator, url, ...data);
-            }
-          };
-        }
-      })();
-      (function () {
-        const isCloudflareBeacon = node => node && node.nodeType === 1 && node.tagName === "SCRIPT" && (node.hasAttribute("data-cf-beacon") || (node.getAttribute("src") || "").indexOf("static.cloudflareinsights.com") !== -1);
-        const removeNode = node => {
-          try {
-            node.remove();
-          } catch (error) {}
-        };
-        document.querySelectorAll("script[data-cf-beacon], script[src*=\\"cloudflareinsights\\"]").forEach(removeNode);
-        new MutationObserver(mutations => {
-          for (const mutation of mutations) {
-            for (const node of mutation.addedNodes) {
-              if (isCloudflareBeacon(node)) {
-                removeNode(node);
-              }
-            }
-          }
-        }).observe(document.documentElement, {
-          childList: true,
-          subtree: true
-        });
-      })();
-      (function () {
-        const observedAttributes = ["src", "href", "action", "data-url", "srcset", "imagesrcset", "data-src", "poster", "cite", "manifest", "style"];
-        const observerOptions = {
-          attributes: true,
-          childList: true,
-          subtree: true,
-          attributeOldValue: true,
-          characterDataOldValue: true,
-          attributeFilter: observedAttributes
-        };
-        const rewriteStyleUrl = value => String(value).replace(/url\\(\\s*(['"]?)([^)'"]+)\\1\\s*\\)/gi, (fullMatch, quote, url) => "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")");
-        const srcsetAttributes = ["srcset", "imagesrcset"];
-        const rewriteAttributeValue = (name, value) => {
-          const lowerName = String(name).toLowerCase();
-          if (lowerName === "style") {
-            if (typeof value === "string") {
-              return rewriteStyleUrl(value);
-            } else {
-              return value;
-            }
-          }
-          if (srcsetAttributes.indexOf(lowerName) === -1) {
-            return window.urlMeta.rewrite(value);
-          }
-          const srcset = String(value);
-          const isBlank = value => value.trim() === "";
-          let result = "";
-          let index = 0;
-          while (index < srcset.length) {
-            const start = index;
-            while (index < srcset.length && (isBlank(srcset[index]) || srcset[index] === ",")) {
-              index++;
-            }
-            result += srcset.slice(start, index);
-            if (index >= srcset.length) {
-              break;
-            }
-            const tokenStart = index;
-            while (index < srcset.length && !isBlank(srcset[index])) {
-              index++;
-            }
-            let candidate = srcset.slice(tokenStart, index);
-            let trailingCommas = "";
-            while (candidate.endsWith(",")) {
-              candidate = candidate.slice(0, -1);
-              trailingCommas += ",";
-            }
-            result += window.urlMeta.rewrite(candidate) + trailingCommas;
-            if (trailingCommas) {
-              continue;
-            }
-            const commaStart = index;
-            while (index < srcset.length && srcset[index] !== ",") {
-              index++;
-            }
-            result += srcset.slice(commaStart, index);
-          }
-          return result;
-        };
-        (function () {
-          const urlAttributes = ["src", "href", "action", "poster", "data", "cite", "srcset", "data-src", "manifest", "style"];
-          const elementClasses = ["HTMLElement", "HTMLImageElement", "HTMLAnchorElement", "HTMLScriptElement", "HTMLLinkElement", "HTMLFormElement", "HTMLSourceElement", "HTMLVideoElement", "HTMLObjectElement", "HTMLQuoteElement", "HTMLModElement"];
-          elementClasses.forEach(className => {
-            const prototype = window[className] ? window[className].prototype : null;
-            if (!prototype) {
-              return;
-            }
-            urlAttributes.forEach(attribute => {
-              const descriptor = Object.getOwnPropertyDescriptor(prototype, attribute);
-              if (descriptor && descriptor.set) {
-                Object.defineProperty(prototype, attribute, {
-                  set(value) {
-                    const rewritten = rewriteAttributeValue(attribute, value);
-                    return descriptor.set.call(this, rewritten);
-                  },
-                  get: descriptor.get,
-                  configurable: true,
-                  enumerable: descriptor.enumerable
-                });
-              }
-            });
-          });
-        })();
-        const OriginalImage = window.Image;
-        window.Image = function (...args) {
-          const image = new OriginalImage(...args);
-          return image;
-        };
-        const originalCreateElement = Document.prototype.createElement;
-        Document.prototype.createElement = function (tagName, options) {
-          const element = originalCreateElement.call(this, tagName, options);
-          return element;
-        };
-        function debounce(fn, delay) {
-          let timer;
-          return (...args) => {
-            clearTimeout(timer);
-            timer = setTimeout(() => fn(...args), delay);
-          };
-        }
-        var originalSetAttribute = Element.prototype.setAttribute;
-        Element.prototype.setAttribute = new Proxy(originalSetAttribute, {
-          apply(callback, thisArg, args) {
-            try {
-              let [attribute, value] = args;
-              if (observedAttributes.includes(attribute) && value) {
-                value = rewriteAttributeValue(attribute, value);
-                if (thisArg.tagName.toLowerCase() === "script" && thisArg.hasAttribute("integrity")) {
-                  thisArg.removeAttribute("integrity");
-                }
-              }
-              args[1] = value;
-              return Reflect.apply(callback, thisArg, args);
-            } catch (error) {
-              console.error("setAttribute trap error:", error);
-              return originalSetAttribute.call(thisArg, attr, value);
-            }
-          }
-        });
-        var innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
-        if (innerHtmlDescriptor && innerHtmlDescriptor.set) {
-          Object.defineProperty(Element.prototype, "innerHTML", {
-            set: function (value) {
-              innerHtmlDescriptor.set.call(this, value);
-              for (let child of this.children) {
-                traverseAndModifyNode(child);
-              }
-            },
-            get: innerHtmlDescriptor.get,
-            configurable: true,
-            enumerable: innerHtmlDescriptor.enumerable
-          });
-        }
-        var outerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML");
-        if (outerHtmlDescriptor && outerHtmlDescriptor.set) {
-          Object.defineProperty(Element.prototype, "outerHTML", {
-            set: function (value) {
-              outerHtmlDescriptor.set.call(this, value);
-            },
-            get: outerHtmlDescriptor.get,
-            configurable: true,
-            enumerable: outerHtmlDescriptor.enumerable
-          });
-        }
-        var originalCloneNode = Node.prototype.cloneNode;
-        Node.prototype.cloneNode = function (deep) {
-          var clone = originalCloneNode.call(this, deep);
-          traverseAndModifyNode(clone);
-          return clone;
-        };
-        var originalInsertAdjacentHTML = Element.prototype.insertAdjacentHTML;
-        Element.prototype.insertAdjacentHTML = function (position, html) {
-          var container = document.createElement("div");
-          container.innerHTML = html;
-          traverseAndModifyNode(container);
-          var rewrittenHtml = container.innerHTML;
-          return originalInsertAdjacentHTML.call(this, position, rewrittenHtml);
-        };
-        function createObserver(callback) {
-          return debounce((mutations, observer) => {
-            observer.disconnect();
-            mutations.forEach(mutation => {
-              if (mutation.type === "attributes" && observedAttributes.includes(mutation.attributeName)) {
-                let attributeValue = mutation.target.getAttribute(mutation.attributeName);
-                let rewrittenValue = rewriteAttributeValue(mutation.attributeName, attributeValue);
-                if (rewrittenValue !== attributeValue) {
-                  mutation.target.setAttribute(mutation.attributeName, rewrittenValue);
-                }
-                if (mutation.attributeName === "src" && mutation.target.tagName.toLowerCase() === "script") {
-                  mutation.target.removeAttribute("integrity");
-                }
-              } else if (mutation.type === "childList") {
-                mutation.addedNodes.forEach(node => traverseAndModifyNode(node));
-              }
-            });
-            observer.observe(callback, observerOptions);
-          }, 10);
-        }
-        window.debouncedAttributeChanged = createObserver(document.documentElement);
-        function traverseAndModifyNode(node) {
-          if (node._traversed) {
-            return;
-          }
-          node._traversed = true;
-          node.childNodes.forEach(traverseAndModifyNode);
-          if (node.nodeType === Node.ELEMENT_NODE) {
-            observedAttributes.forEach(attribute => {
-              if (node.hasAttribute(attribute)) {
-                let value = node.getAttribute(attribute);
-                let rewritten = rewriteAttributeValue(attribute, value);
-                if (rewritten !== value) {
-                  node.setAttribute(attribute, rewritten);
-                }
-                if (attribute === "src" && node.tagName.toLowerCase() === "script") {
-                  node.removeAttribute("integrity");
-                }
-              }
-            });
-          }
-          if (node.tagName && node.tagName.toLowerCase() === "iframe" && !node._loadListenerAdded) {
-            node._loadListenerAdded = true;
-            node.addEventListener("load", () => {
-              if (node.contentDocument && !node.contentDocument._observerSet) {
-                node.contentDocument._observerSet = true;
-                traverseAndModifyNode(node.contentDocument);
-                if (node.contentDocument.documentElement) {
-                  let observer = new MutationObserver(createObserver(node.contentDocument.documentElement));
-                  observer.observe(node.contentDocument.documentElement, observerOptions);
-                }
-              }
-            });
-          }
-          if (node.tagName && node.tagName.toLowerCase() === "iframe") {
-            const contentDocument = node.contentDocument;
-            if (contentDocument && !contentDocument._observerSet) {
-              contentDocument._observerSet = true;
-              traverseAndModifyNode(contentDocument);
-              if (contentDocument.documentElement) {
-                let observer = new MutationObserver(createObserver(contentDocument.documentElement));
-                observer.observe(contentDocument.documentElement, observerOptions);
-              }
-            }
-          }
-        }
-        window.traverseAndModifyNode = traverseAndModifyNode;
-      })();
-      (function () {
-        console.log("[siteproxy] Service Worker section starting");
-        function postCurrentLocation() {
-          if (!proxy_real_protocol || window.self !== window.top) {
-            return;
-          }
-          if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
-            window.proxy_worker_registration.active.postMessage({
-              type: "PROXY_CUR_LOCATION",
-              data: {
-                protocol: proxy_real_protocol,
-                host: proxy_real_host
-              }
-            });
-          }
-        }
-        if ("serviceWorker" in navigator) {
-          console.log("[siteproxy] Service worker supported, checking registrations");
-          var serviceWorkerRegistrations;
-          navigator.serviceWorker.getRegistrations().then(function (registrations) {
-            serviceWorkerRegistrations = registrations;
-            console.log("[siteproxy] Number of registrations:", serviceWorkerRegistrations.length);
-            var hasRegistration = serviceWorkerRegistrations.some(function (registration) {
-              if (registration.active && registration.active.scriptURL.includes("siteproxy_service_worker.js")) {
-                console.log("!!! proxy service worker already registered.");
-                window.proxy_worker_registration = registration;
-                postCurrentLocation();
-                try {
-                  registration.update();
-                } catch (error) {}
-                return true;
-              }
-              return false;
-            });
-            if (!hasRegistration) {
-              if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
-                return;
-              }
-              navigator.serviceWorker.getRegistrations().then(function (registrations) {
-                registrations.forEach(function (registration) {
-                  try {
-                    if (new URL(registration.scope).pathname === "/" && registration.active && registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !== -1) {
-                      registration.unregister();
+                    const proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
+                    let strippedProxy = false;
+                    if (url.startsWith(config_proxy_url)) {
+                        url = url.substring(config_proxy_url.length);
+                        strippedProxy = true;
+                    } else if (url.startsWith(config_proxy_url.replace("http://", "https://"))) {
+                        url = url.substring(config_proxy_url.replace("http://", "https://").length);
+                        strippedProxy = true;
+                    } else if (url.startsWith("//" + proxyHost)) {
+                        url = url.substring(("//" + proxyHost).length);
+                        strippedProxy = true;
                     }
-                  } catch (error) {}
+                    if (url.match(new RegExp("^[a-z]+://", "i"))) {
+                        const protocol = url.split("://")[0].toLowerCase();
+                        if (protocol !== "http" && protocol !== "https" && protocol !== "ftp") {
+                            return url;
+                        }
+                    }
+                    if (url.startsWith("data:")) {
+                        return url;
+                    }
+                    if (url.match(new RegExp("ftp://", "i"))) {
+                        return url;
+                    }
+                    if (url.match(new RegExp("^https?://", "i"))) {
+                        return url;
+                    }
+                    const absoluteUrlPattern = new RegExp("()(https?://|//)([^\\\\s]+)", "g");
+                    let result = "";
+                    let lastIndex = 0;
+                    let match;
+                    let replaced = false;
+                    while ((match = absoluteUrlPattern.exec(url)) !== null) {
+                        replaced = true;
+                        const matchIndex = match.index;
+                        const scheme = match[2];
+                        const rest = match[3];
+                        result += url.substring(lastIndex, matchIndex);
+                        const normalizedProtocol = scheme === "//" ? "https" : scheme.replace("://", "").toLowerCase();
+                        const rewritten = proxy_url_prefix + normalizedProtocol + "/" + rest;
+                        result += rewritten;
+                        lastIndex = absoluteUrlPattern.lastIndex;
+                    }
+                    result += url.substring(lastIndex);
+                    url = result;
+                    let proxyBase = proxy_url_prefix + proxy_real_protocol + "/" + proxy_real_host;
+                    let proxyPrefix = proxy_url_prefix;
+                    if (url.startsWith("//")) {
+                        url = proxyPrefix + "/https/" + url.slice(2);
+                        url = url.replace("//https", "/https");
+                    } else if (url.startsWith("/") && !strippedProxy) {
+                        url = proxyBase + url;
+                    }
+                    if (url.match(new RegExp("^[a-z]+://", "i")) && !replaced) {
+                        return url;
+                    }
+                    return url;
+                }
+                window.siteproxyRegReplacementFallback = rewriteUrlFallback;
+                function removeProxyPrefixFallback(url) {
+                    if (!url) {
+                        return url;
+                    }
+                    if (url.startsWith(proxy_url_prefix)) {
+                        url = url.replace(proxy_url_prefix, "");
+                    }
+                    if (url.match(new RegExp("^[a-z]+://", "i"))) {
+                        return url;
+                    }
+                    let tokenPrefix = config_token_prefix;
+                    if (tokenPrefix.startsWith("/")) {
+                        tokenPrefix = tokenPrefix.substring(1);
+                    }
+                    if (url.startsWith(tokenPrefix)) {
+                        url = url.substring(tokenPrefix.length);
+                    }
+                    let protocol = url.split("/")[0].toLowerCase();
+                    if (protocol === "http" || protocol === "https") {
+                        url = url.replace(protocol + "/", protocol + "://");
+                    } else {
+                        url = proxy_real_protocol + "://" + proxy_real_host + "/" + url;
+                    }
+                    return url;
+                }
+                window.removeProxyPrefixFallback = removeProxyPrefixFallback;
+                window.removeProxyPrefix = (url) => window.urlMeta.unrewrite(url);
+                function rewriteUrl(url, protocol, host) {
+                    if (!url.startsWith(config_proxy_url)) {
+                        return removeProxyPrefixFallback(url);
+                    }
+                    let path = url.replace(config_proxy_url, "").replace(new RegExp("^/+", ""), "");
+                    let prefix = "p";
+                    while (true) {
+                        if (path.startsWith(prefix)) {
+                            path = path.substring(prefix.length);
+                        } else if (path.startsWith("/" + prefix)) {
+                            path = path.substring(1 + prefix.length);
+                        } else {
+                            break;
+                        }
+                    }
+                    let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
+                    while (true) {
+                        if (path.startsWith(tokenPrefix)) {
+                            path = path.substring(tokenPrefix.length);
+                        } else if (path.startsWith("/" + tokenPrefix)) {
+                            path = path.substring(1 + tokenPrefix.length);
+                        } else {
+                            break;
+                        }
+                    }
+                    path = path.replace(new RegExp("^/+", ""), "");
+                    if (!path) {
+                        return protocol + "://" + host + "/";
+                    }
+                    const protocolMatch = path.match(
+                        new RegExp(
+                            "^(http|https|ftp|file|data|javascript|mailto|tel|sms|ssh|vbscript|about|chrome|view-source|webcal|content)/",
+                            "i"
+                        )
+                    );
+                    if (protocolMatch) {
+                        const scheme = protocolMatch[1].toLowerCase();
+                        let rest = path.substring(protocolMatch[0].length).replace(new RegExp("^/+", ""), "");
+                        const absoluteUrl = scheme + "://" + rest;
+                        try {
+                            const parsedUrl = new URL(absoluteUrl);
+                            if (parsedUrl.hostname === "localhost") {
+                                return url;
+                            }
+                            return parsedUrl.href;
+                        } catch (error) {
+                            console.error("URL unrewrite inner error:", error);
+                            const pathStart = rest.indexOf("/") !== -1 ? rest.indexOf("/") : rest.length;
+                            const hostPart = rest.substring(0, pathStart);
+                            const pathPart =
+                                pathStart < rest.length
+                                    ? "/" + rest.substring(pathStart).replace(new RegExp("^/+", ""), "")
+                                    : "";
+                            return scheme + "://" + hostPart + pathPart;
+                        }
+                    } else {
+                        const rootPath = "/" + path.replace(new RegExp("^/+", ""), "");
+                        return protocol + "://" + host + rootPath;
+                    }
+                }
+                window.getRefererFromLocation = rewriteUrl;
+                class URLMeta {
+                    constructor(href = window.location.href, frameName = "") {
+                        this.baseUrl = new URL(removeProxyPrefixFallback(href));
+                        this.frameName = frameName;
+                    }
+                    rewrite(input) {
+                        const originalValue = input;
+                        if (input && typeof input === "object" && input.href && typeof input.href === "string") {
+                            input = input.href;
+                        } else if (input instanceof URL) {
+                            input = input.href;
+                        }
+                        if (typeof input !== "string") {
+                            return originalValue;
+                        }
+                        const value = input;
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[URLMeta.rewrite] input:", input);
+                        }
+                        if (input.indexOf("http://localhost:5006/results?search_query=test") != -1) {
+                        }
+                        if (input.startsWith("data:")) {
+                            return input;
+                        }
+                        if (input.match(new RegExp("^data:", "i"))) {
+                            return input;
+                        }
+                        try {
+                            if (!input || input.startsWith(proxy_url_prefix)) {
+                                return input;
+                            }
+                            if (config_token_prefix && input.startsWith(config_token_prefix)) {
+                                return input;
+                            }
+                            if (input.includes(" ")) {
+                                return rewriteUrlFallback(input);
+                            }
+                            if (input.match(new RegExp("^[a-z]+://", "i"))) {
+                                const protocol = input.split("://")[0].toLowerCase();
+                                if (!["http", "https"].includes(protocol)) {
+                                    return input;
+                                }
+                            }
+                            if (input.startsWith("//")) {
+                                const proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
+                                if (input.startsWith("//" + proxyHost)) {
+                                    return value;
+                                }
+                                input = "https:" + input;
+                            }
+                            let host = "";
+                            const schemeIndex = input.indexOf("://");
+                            if (schemeIndex !== -1) {
+                                host = input.slice(schemeIndex + 3);
+                            } else if (input.startsWith("//")) {
+                                host = input.slice(2);
+                            }
+                            if (host) {
+                                const pathStart = host.search(new RegExp("[/?#]", ""));
+                                if (pathStart !== -1) {
+                                    host = host.slice(0, pathStart);
+                                }
+                            }
+                            let portMatch = host ? host.match(new RegExp(":(\\\\d{1,5})$", "")) : null;
+                            let port = portMatch ? portMatch[1] : "";
+                            let parsedUrl = new URL(input, this.baseUrl.href);
+                            let proxyHost2 = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
+                            if (proxyHost2.endsWith("/")) {
+                                proxyHost2 = proxyHost2.slice(0, -1);
+                            }
+                            if (parsedUrl.origin === window.location.origin || parsedUrl.host === proxyHost2) {
+                                const tokenPrefix = config_token_prefix || "";
+                                if (tokenPrefix && parsedUrl.pathname.startsWith(tokenPrefix)) {
+                                    return value;
+                                }
+                                if (window.siteproxyLog) {
+                                    window.siteproxyLog(
+                                        "[URLMeta.rewrite] proxy origin missing token prefix",
+                                        parsedUrl.href,
+                                        tokenPrefix
+                                    );
+                                }
+                                if (parsedUrl.protocol === "blob:") {
+                                    return value;
+                                }
+                                const proxyProtocol = proxy_real_protocol;
+                                const proxyRealHost = proxy_real_host;
+                                const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+                                const hostPath = proxyRealHost + path;
+                                const rewritten = proxy_url_prefix + proxyProtocol + "/" + hostPath;
+                                if (window.siteproxyLog) {
+                                    window.siteproxyLog("[URLMeta.rewrite] output:", rewritten);
+                                }
+                                return rewritten;
+                            }
+                            if (this.isSpecialScheme(parsedUrl.protocol)) {
+                                return value;
+                            }
+                            let targetProtocol = parsedUrl.protocol.replace(":", "");
+                            let targetHost = parsedUrl.hostname;
+                            const defaultPort = targetProtocol === "http" ? "80" : "443";
+                            if (port) {
+                                targetHost += ":" + port;
+                            } else if (parsedUrl.port && parsedUrl.port !== defaultPort) {
+                                targetHost += ":" + parsedUrl.port;
+                            }
+                            let path2 = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+                            let hostPath2 = targetHost + path2;
+                            const rewritten2 = proxy_url_prefix + targetProtocol + "/" + hostPath2;
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[URLMeta.rewrite] output:", rewritten2);
+                            }
+                            return rewritten2;
+                        } catch (error) {
+                            console.error("URL rewrite error:", error);
+                            return rewriteUrlFallback(value);
+                        }
+                    }
+                    isSpecialScheme(url) {
+                        return [
+                            "blob:",
+                            "javascript:",
+                            "mailto:",
+                            "#",
+                            "about:",
+                            "chrome:",
+                            "data:",
+                            "ftp:",
+                            "file:",
+                            "tel:",
+                            "sms:",
+                            "view-source:",
+                            "webcal:",
+                            "content:",
+                            "ssh:",
+                            "vbscript:"
+                        ].some((prefix) => url.startsWith(prefix));
+                    }
+                    unrewrite(input) {
+                        try {
+                            const originalValue = input;
+                            if (input && typeof input === "object" && input.href && typeof input.href === "string") {
+                                input = input.href;
+                            } else if (input instanceof URL) {
+                                input = input.href;
+                            }
+                            if (typeof input !== "string") {
+                                return originalValue;
+                            }
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[URLMeta.unrewrite] input:", input);
+                            }
+                            if (!input.startsWith(proxy_url_prefix)) {
+                                try {
+                                    const parsedUrl = new URL(input);
+                                    if (parsedUrl.origin === window.location.origin) {
+                                        const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+                                        const absoluteUrl = proxy_real_protocol + "://" + proxy_real_host + path;
+                                        if (window.siteproxyLog) {
+                                            window.siteproxyLog("[URLMeta.unrewrite] output (base path):", absoluteUrl);
+                                        }
+                                        return absoluteUrl;
+                                    }
+                                } catch (error) {
+                                    console.error("URL origin check error:", error);
+                                }
+                                return input;
+                            }
+                            let url = input.replace(proxy_url_prefix, "");
+                            let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog(
+                                    "[URLMeta.unrewrite] proxy_url_prefix:",
+                                    proxy_url_prefix,
+                                    "tokenShort:",
+                                    tokenPrefix
+                                );
+                            }
+                            while (true) {
+                                if (url.startsWith(tokenPrefix)) {
+                                    url = url.substring(tokenPrefix.length);
+                                } else if (url.startsWith("/" + tokenPrefix)) {
+                                    url = url.substring(1 + tokenPrefix.length);
+                                } else {
+                                    break;
+                                }
+                            }
+                            url = url.replace(new RegExp("^/+", ""), "");
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[URLMeta.unrewrite] clean after stripping:", url);
+                            }
+                            if (!url) {
+                                return proxy_real_protocol + "://" + proxy_real_host + "/";
+                            }
+                            const protocolMatch = url.match(
+                                new RegExp(
+                                    "^(http|https|ftp|file|data|javascript|mailto|tel|sms|ssh|vbscript|about|chrome|view-source|webcal|content)/",
+                                    "i"
+                                )
+                            );
+                            if (protocolMatch) {
+                                const scheme = protocolMatch[1].toLowerCase();
+                                const rest = url.substring(protocolMatch[0].length);
+                                const absoluteUrl = scheme + "://" + rest;
+                                try {
+                                    const parsedUrl = new URL(absoluteUrl);
+                                    if (parsedUrl.hostname === "localhost") {
+                                        return input;
+                                    }
+                                    const href = parsedUrl.href;
+                                    if (window.siteproxyLog) {
+                                        window.siteproxyLog("[URLMeta.unrewrite] output:", href);
+                                    }
+                                    return href;
+                                } catch (error) {
+                                    console.error("URL unrewrite inner error:", error);
+                                    const pathStart = rest.indexOf("/") !== -1 ? rest.indexOf("/") : rest.length;
+                                    const host = rest.substring(0, pathStart);
+                                    const path =
+                                        pathStart < rest.length
+                                            ? "/" + rest.substring(pathStart).replace(new RegExp("^/+", ""), "")
+                                            : "";
+                                    const url = scheme + "://" + host + path;
+                                    if (window.siteproxyLog) {
+                                        window.siteproxyLog("[URLMeta.unrewrite] output fallback:", url);
+                                    }
+                                    return url;
+                                }
+                            } else {
+                                const rootPath = "/" + url.replace(new RegExp("^/+", ""), "");
+                                const defaultUrl = proxy_real_protocol + "://" + proxy_real_host + rootPath;
+                                if (window.siteproxyLog) {
+                                    window.siteproxyLog("[URLMeta.unrewrite] output default:", defaultUrl);
+                                }
+                                return defaultUrl;
+                            }
+                        } catch (error) {
+                            console.error("URL unrewrite error:", error);
+                            return removeProxyPrefixFallback(input);
+                        }
+                    }
+                }
+                window.urlMeta = new URLMeta();
+                function getHostFromProxyPrefixedURL(url) {
+                    return new URLMeta().unrewrite(url).split("/")[2] || proxy_real_host;
+                }
+                window.getHostFromProxyPrefixedURL = getHostFromProxyPrefixedURL;
+                function getPathnameFromProxyPrefixedURL(url) {
+                    if (!url || typeof url !== "string") {
+                        return "/";
+                    }
+                    if (!url.startsWith(proxy_url_prefix)) {
+                        return "/";
+                    }
+                    try {
+                        const unrewritten = window.urlMeta.unrewrite(url);
+                        if (unrewritten.startsWith(proxy_url_prefix)) {
+                            return "/";
+                        }
+                        const parsedUrl = new URL(unrewritten);
+                        return parsedUrl.pathname || "/";
+                    } catch (error) {
+                        console.error("getPathnameFromProxyPrefixedURL error:", error);
+                        const rest = url.substring(proxy_url_prefix.length);
+                        const parts = rest.split("/");
+                        if (parts.length > 2) {
+                            const path = parts.slice(2).join("/").replace(new RegExp("^/+", ""), "");
+                            return "/" + path;
+                        }
+                        return "/";
+                    }
+                }
+                window.getPathnameFromProxyPrefixedURL = getPathnameFromProxyPrefixedURL;
+                function getProtocolFromProxyPrefixedURL(url) {
+                    if (!url || typeof url !== "string") {
+                        return proxy_real_protocol;
+                    }
+                    const unrewritten = new URLMeta().unrewrite(url);
+                    if (unrewritten.startsWith(proxy_url_prefix)) {
+                        return proxy_real_protocol;
+                    }
+                    try {
+                        return new URL(unrewritten).protocol.replace(":", "");
+                    } catch (error) {
+                        console.error("getProtocolFromProxyPrefixedURL error:", error);
+                        return proxy_real_protocol;
+                    }
+                }
+                window.getProtocolFromProxyPrefixedURL = getProtocolFromProxyPrefixedURL;
+                function setProtocolFromProxyPrefixedURL(url, protocol) {
+                    if (!url || typeof url !== "string") {
+                        return url;
+                    }
+                    if (!url.startsWith(proxy_url_prefix)) {
+                        return url;
+                    }
+                    try {
+                        const unrewritten = window.urlMeta.unrewrite(url);
+                        const parsedUrl = new URL(unrewritten);
+                        if (protocol) {
+                            if (protocol !== "http" && protocol !== "https") {
+                                throw new Error("Invalid protocol: " + protocol);
+                            }
+                            parsedUrl.protocol = protocol + ":";
+                        }
+                        const host = parsedUrl.hostname + (parsedUrl.port ? ":" + parsedUrl.port : "");
+                        const path = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+                        return proxy_url_prefix + parsedUrl.protocol.replace(":", "") + "/" + host + path;
+                    } catch (error) {
+                        console.error("setProtocol error:", error);
+                        const rest = url.substring(proxy_url_prefix.length);
+                        const parts = rest.split("/");
+                        if (parts.length >= 1) {
+                            parts[0] = protocol || parts[0];
+                            return proxy_url_prefix + parts.join("/");
+                        }
+                        return url;
+                    }
+                }
+                window.setProtocolFromProxyPrefixedURL = setProtocolFromProxyPrefixedURL;
+            })();
+            (function () {
+                var originalWindowOpen = window.open;
+                window.open = new Proxy(originalWindowOpen, {
+                    apply(callback, thisArg, args) {
+                        try {
+                            let [url, target, features] = args;
+                            args[0] = window.urlMeta.rewrite(url);
+                            return Reflect.apply(callback, thisArg, args);
+                        } catch (error) {
+                            console.error("window.open trap error:", error);
+                            return originalWindowOpen.apply(thisArg, args);
+                        }
+                    }
                 });
-              });
-              const serviceWorkerPrefix = config_token_prefix.endsWith("/") ? config_token_prefix : config_token_prefix + "/";
-              const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-              navigator.serviceWorker.register(serviceWorkerPath + "?proxy_real_protocol=" + encodeURIComponent(proxy_real_protocol) + "&proxy_real_host=" + encodeURIComponent(proxy_real_host) + "&v=4").then(function (registration) {
-                console.log(
-                  "siteproxy_service_worker registration successful with scope: ",
-                  registration.scope,
-                  "protocol:",
-                  proxy_real_protocol,
-                  "host:",
-                  proxy_real_host
-                );
-                window.proxy_worker_registration = registration;
-                postCurrentLocation();
-              }, function (error) {
-                console.error("siteproxy_service_worker registration failed: ", error);
-              });
-            }
-          }).catch(function (error) {
-            console.error("SW get reg error:", error);
-          });
-        }
-      })();
-      (function () {
-        window.cookieInterceptionRan = true;
-        let proxyTokenPrefix = config_token_prefix;
-        if (!proxyTokenPrefix.endsWith("/")) {
-          proxyTokenPrefix += "/";
-        }
-        proxyTokenPrefix += proxy_real_protocol + "/" + proxy_real_host + "/";
-        if (!proxyTokenPrefix.startsWith("/")) {
-          proxyTokenPrefix = "/" + proxyTokenPrefix;
-        }
-        let proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-        if (proxyHost.indexOf(":") !== -1) {
-          proxyHost = proxyHost.substring(0, proxyHost.indexOf(":"));
-        }
-        const slashIndex = proxyHost.indexOf("/");
-        if (slashIndex !== -1) {
-          proxyHost = proxyHost.substring(0, slashIndex);
-        }
-        console.log("[siteproxy] cookiePath:", proxyTokenPrefix, "proxy_host:", proxyHost);
-        let proxyCookies = new Set();
-        function isExpired(timestamp) {
-          const lastTime = new Date(timestamp);
-          const now = new Date();
-          return lastTime < now;
-        }
-        function rewriteCookie(cookie) {
-          console.log("[siteproxy] clientCookieModify called with:", cookie);
-          const nameMatch = cookie.match(/^([^=]+)=/);
-          const cookieName = nameMatch ? nameMatch[1] : "";
-          const isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
-          if (!isProxyCookie) {
-            proxyCookies.add(cookieName);
-          }
-          const hasExpires = /Expires\\s*=/i.test(cookie);
-          const hasMaxAge = /Max-Age\\s*=/i.test(cookie);
-          let rewritten = cookie.replace(/Domain\\s*=\\s*[^;]*?(;|$)/ig, "Domain=" + proxyHost + ";");
-          const pathMatch = cookie.match(/Path\\s*=\\s*([^;]*)(;|$)/i);
-          let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
-          if (!cookiePath.startsWith("/")) {
-            cookiePath = "/" + cookiePath;
-          }
-          let newPath;
-          if (isProxyCookie) {
-            newPath = "/";
-          } else if (cookiePath === "/") {
-            newPath = proxyTokenPrefix;
-          } else {
-            const tokenPrefixWithoutSlash = proxyTokenPrefix.endsWith("/") ? proxyTokenPrefix.slice(0, -1) : proxyTokenPrefix;
-            if (cookiePath.startsWith(tokenPrefixWithoutSlash) && (cookiePath.length === tokenPrefixWithoutSlash.length || cookiePath[tokenPrefixWithoutSlash.length] === "/")) {
-              newPath = cookiePath;
-            } else {
-              newPath = proxyTokenPrefix.slice(0, -1) + cookiePath;
-            }
-          }
-          if (/Path\\s*=/i.test(rewritten)) {
-            rewritten = rewritten.replace(/Path\\s*=\\s*([^;]*)(;|$)/ig, "Path=" + newPath + ";");
-          } else {
-            rewritten += "; Path=" + newPath + ";";
-          }
-          if (!/Domain\\s*=/i.test(rewritten)) {
-            rewritten += "; Domain=" + proxyHost + ";";
-          }
-          if (!isProxyCookie) {
-            rewritten = rewritten.replace(/Max-Age\\s*=\\s*[^;]*?(;|$)/ig, "");
-            const expiresMatch = rewritten.match(/Expires\\s*=\\s*([^;]*?)(;|$)/i);
-            if (expiresMatch) {
-              const expiresValue = expiresMatch[1];
-              if (!isExpired(expiresValue)) {
-                rewritten = rewritten.replace(/Expires\\s*=\\s*([^;]*?)(;|$)/ig, "");
-                rewritten += "; Max-Age=1800";
-              }
-            } else if (!hasExpires && !hasMaxAge) {
-              rewritten += "; Max-Age=1800";
-            }
-          }
-          rewritten = rewritten.replace(/; ;|;;/g, ";");
-          console.log("[siteproxy] clientCookieModify returning:", rewritten);
-          return rewritten;
-        }
-        const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
-        if (cookieDescriptor) {
-          const originalCookieGetter = cookieDescriptor.get;
-          const originalCookieSetter = cookieDescriptor.set;
-          function removeRootPathCookies() {
-            try {
-              const cookieString = originalCookieGetter.call(document);
-              if (!cookieString) {
-                return;
-              }
-              const cookies = cookieString.split("; ");
-              for (let cookie of cookies) {
-                const equalsIndex = cookie.indexOf("=");
-                if (equalsIndex === -1) {
-                  continue;
+                var originalPushState = History.prototype.pushState;
+                var originalReplaceState = History.prototype.replaceState;
+                if (window.siteproxyLog) {
+                    window.siteproxyLog("[siteproxy] Overriding History.pushState/replaceState");
                 }
-                const cookieName = cookie.substring(0, equalsIndex);
-                if (cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol") {
-                  continue;
+                console.log("[siteproxy] Overriding History.pushState/replaceState");
+                if (window.self === window.top) {
+                    History.prototype.pushState = function (state, title, url) {
+                        try {
+                            console.log("[siteproxy] pushState called", url);
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[pushState] original url:", url);
+                            }
+                            url = window.urlMeta.rewrite(url);
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[pushState] rewritten url:", url);
+                            }
+                            return originalPushState.call(this, state, title, url);
+                        } catch (error) {
+                            console.error("pushState trap error:", error);
+                            return originalPushState.call(this, state, title, url);
+                        }
+                    };
+                    History.prototype.replaceState = function (state, title, url) {
+                        try {
+                            console.log("[siteproxy] replaceState called", url);
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[replaceState] original url:", url);
+                            }
+                            url = window.urlMeta.rewrite(url);
+                            if (window.siteproxyLog) {
+                                window.siteproxyLog("[replaceState] rewritten url:", url);
+                            }
+                            return originalReplaceState.call(this, state, title, url);
+                        } catch (error) {
+                            console.error("replaceState trap error:", error);
+                            return originalReplaceState.call(this, state, title, url);
+                        }
+                    };
                 }
-                if (proxyCookies.has(cookieName)) {
-                  continue;
+                History.prototype.___pushState = originalPushState;
+                History.prototype.___replaceState = originalReplaceState;
+                const originalLocation = window.location;
+                function isInvalidLocationValue(value) {
+                    if (value == null) {
+                        return true;
+                    }
+                    if (typeof value === "object" && !(value instanceof URL)) {
+                        try {
+                            return String(value) === "[object Object]";
+                        } catch (error) {
+                            return true;
+                        }
+                    }
+                    if (
+                        typeof value === "string" &&
+                        (value === "[object Object]" || value === "undefined" || value === "null")
+                    ) {
+                        return true;
+                    }
+                    return false;
                 }
-                const expiredCookie = cookieName + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=" + proxyHost;
-                originalCookieSetter.call(document, expiredCookie);
-              }
-            } catch (error) {
-              console.error("[siteproxy] removeRootPathCookies error:", error);
-            }
-          }
-          Object.defineProperty(document, "cookie", {
-            get: originalCookieGetter,
-            set: function (cookie) {
-              const rewritten = rewriteCookie(cookie);
-              console.log("[siteproxy] cookie setter modified:", rewritten);
-              try {
-                const result = originalCookieSetter.call(this, rewritten);
-                removeRootPathCookies();
-                return result;
-              } catch (error) {
-                console.error("[siteproxy] cookie setter error:", error);
-                throw error;
-              }
-            },
-            configurable: true,
-            enumerable: cookieDescriptor.enumerable
-          });
-        }
-        document.cookie = "proxy_real_host=" + proxy_real_host + "; path=/; max-age=3600";
-        document.cookie = "proxy_real_protocol=" + proxy_real_protocol + "; path=/; max-age=3600";
-      })();
-      (function () {
-        function delay(milliseconds) {
-          return new Promise(resolve => setTimeout(resolve, milliseconds));
-        }
-        window.delay = delay;
-        function showTopBar() {
-          var lastShown = localStorage ? localStorage.getItem("topBarLastShown") : null;
-          var now = new Date().getTime();
-          if (lastShown && now - parseInt(lastShown) < 86400000) {
-            return;
-          }
-          var topBar = document.createElement("div");
-          topBar.style.position = "fixed";
-          topBar.style.top = "0";
-          topBar.style.left = "0";
-          topBar.style.width = "100%";
-          topBar.style.backgroundColor = "#ff0000";
-          topBar.style.color = "#ffffff";
-          topBar.style.textAlign = "center";
-          topBar.style.fontSize = "13px";
-          topBar.style.lineHeight = "20px";
-          topBar.style.fontWeight = "bold";
-          topBar.style.zIndex = "10000";
-          topBar.style.padding = "5px 0";
-          var closeButton = document.createElement("span");
-          closeButton.innerHTML = "&times;";
-          closeButton.style.position = "absolute";
-          closeButton.style.right = "10px";
-          closeButton.style.top = "50%";
-          closeButton.style.transform = "translateY(-50%)";
-          closeButton.style.cursor = "pointer";
-          closeButton.style.fontSize = "20px";
-          closeButton.style.lineHeight = "20px";
-          closeButton.onclick = function () {
-            topBar.style.display = "none";
-            document.body.style.marginTop = "0";
-            if (localStorage) {
-              localStorage.setItem("topBarLastShown", now.toString());
-            }
-          };
-          topBar.innerHTML = "!!! This is a SiteProxy proxied website, do not enter your personal information. Refer to: <a href=\\"https://github.com/netptop/siteproxy\\" target=\\"_blank\\" style=\\"color: #ffffff; text-decoration: underline;\\">https://github.com/netptop/siteproxy</a> for details !!!";
-          topBar.appendChild(closeButton);
-          document.body.insertBefore(topBar, document.body.firstChild);
-          document.body.style.marginTop = topBar.offsetHeight + "px";
-        }
-        if (window.___location.pathname.includes("github.com")) {
-          setTimeout(() => {
-            var form = document.querySelector("form");
-            if (form) {
-              form.addEventListener("submit", function (event) {
-                event.preventDefault();
-                const formAction = event.target.action;
-                const formMethod = event.target.method || "POST";
-                const formData = new FormData(event.target);
-                let headers = {};
-                fetch(formAction, {
-                  method: formMethod,
-                  body: formData,
-                  headers: headers
-                }).then(response => {
-                  window.location.href = response.url;
-                }).catch(error => {
-                  console.error("Error in form submission fetch", error);
+                class LocationWrapper {
+                    constructor(location) {
+                        this.originalLocation = location;
+                    }
+                    toString() {
+                        return window.urlMeta.unrewrite(this.originalLocation.href);
+                    }
+                    assign(value) {
+                        if (isInvalidLocationValue(value)) {
+                            console.warn("[LocationWrapper.assign] rejecting non-URL value:", value);
+                            return;
+                        }
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.assign] original url:", value);
+                        }
+                        const rewritten = window.urlMeta.rewrite(value);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.assign] rewritten url:", rewritten);
+                        }
+                        if (rewritten === this.originalLocation.href) {
+                            return;
+                        }
+                        this.originalLocation.assign(rewritten);
+                    }
+                    reload(force = false) {
+                        this.originalLocation.reload(force);
+                    }
+                    replace(value) {
+                        if (isInvalidLocationValue(value)) {
+                            console.warn("[LocationWrapper.replace] rejecting non-URL value:", value);
+                            return;
+                        }
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.replace] original url:", value);
+                        }
+                        const rewritten = window.urlMeta.rewrite(value);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.replace] rewritten url:", rewritten);
+                        }
+                        if (rewritten === this.originalLocation.href) {
+                            return;
+                        }
+                        this.originalLocation.replace(rewritten);
+                    }
+                    get href() {
+                        const href = window.urlMeta.unrewrite(this.originalLocation.href);
+                        return href;
+                    }
+                    set href(value) {
+                        if (isInvalidLocationValue(value)) {
+                            console.warn("[LocationWrapper.set href] rejecting non-URL value:", value);
+                            return;
+                        }
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.set href] original value:", value);
+                        }
+                        const rewritten = window.urlMeta.rewrite(value);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[LocationWrapper.set href] rewritten:", rewritten);
+                        }
+                        if (rewritten === this.originalLocation.href) {
+                            return;
+                        }
+                        this.originalLocation.href = rewritten;
+                    }
+                    get origin() {
+                        return proxy_real_protocol + "://" + proxy_real_host;
+                    }
+                    get protocol() {
+                        return getProtocolFromProxyPrefixedURL(this.originalLocation.href) + ":";
+                    }
+                    set protocol(value) {
+                        const protocol = value.replace(":", "");
+                        const newHref = setProtocolFromProxyPrefixedURL(this.originalLocation.href, protocol);
+                        if (newHref === this.originalLocation.href) {
+                            return;
+                        }
+                        this.originalLocation.href = newHref;
+                    }
+                    get pathname() {
+                        return getPathnameFromProxyPrefixedURL(this.originalLocation.href);
+                    }
+                    set pathname(value) {}
+                    get host() {
+                        return getHostFromProxyPrefixedURL(this.originalLocation.href);
+                    }
+                    set host(value) {}
+                    get search() {
+                        return this.originalLocation.search;
+                    }
+                    set search(value) {}
+                    get hash() {
+                        return this.originalLocation.hash;
+                    }
+                    set hash(value) {
+                        this.originalLocation.hash = value;
+                    }
+                    get hostname() {
+                        let host = getHostFromProxyPrefixedURL(this.originalLocation.href);
+                        const colonIndex = host.indexOf(":");
+                        if (colonIndex !== -1) {
+                            host = host.substring(0, colonIndex);
+                        }
+                        return host;
+                    }
+                    set hostname(value) {}
+                    get port() {
+                        const host = getHostFromProxyPrefixedURL(this.originalLocation.href);
+                        const colonIndex = host.indexOf(":");
+                        let port = "";
+                        if (colonIndex !== -1) {
+                            port = host.substring(colonIndex + 1);
+                        }
+                        return port;
+                    }
+                    set port(value) {}
+                }
+                let locationWrapper = new LocationWrapper(originalLocation);
+                if (window.siteproxyLog) {
+                    window.siteproxyLog("[siteproxy] Creating LocationWrapper and assigning to window.___location");
+                }
+                console.log("[siteproxy] Creating LocationWrapper and assigning to window.___location");
+                window.___location = locationWrapper;
+                document.___location = window.___location;
+                Object.defineProperty(window, "___location", {
+                    set: function (value) {
+                        if (isInvalidLocationValue(value)) {
+                            console.warn("[window.___location setter] rejecting non-URL value:", value);
+                            return;
+                        }
+                        const stringValue = String(value);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[window.___location setter] original:", stringValue);
+                        }
+                        const rewritten = window.urlMeta.rewrite(stringValue);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[window.___location setter] rewritten:", rewritten);
+                        }
+                        if (rewritten === locationWrapper.originalLocation.href) {
+                            return;
+                        }
+                        locationWrapper.originalLocation.href = rewritten;
+                    },
+                    get: function () {
+                        return locationWrapper;
+                    },
+                    configurable: true
                 });
-              });
-            }
-          }, 4000);
-        }
-        function restoreBingVisibility() {
-          if (typeof navigator === "object" && navigator.userAgent.includes("jsdom")) {
-            return;
-          }
-          let observed = false;
-          function checkVisibility() {
-            if (observed) {
-              return;
-            }
-            const href = window.___location.href;
-            const isYouTube = href.includes("www.youtube.com/watch?v=") || href.includes("m.youtube.com/watch?v=");
-            if (!isYouTube) {
-              return;
-            }
-            if (window.history && window.history.state && window.history.state.ytRedirected) {
-              const historyState = window.history.state;
-              if (historyState.timestamp && Date.now() - historyState.timestamp < 2000) {
-                return;
-              }
-              window.history.replaceState({
-                ...historyState,
-                ytRedirected: false,
-                timestamp: undefined
-              }, "", window.___location.href);
-              return;
-            }
-            if (window.history) {
-              const newState = {
-                ...window.history.state,
-                ytRedirected: true,
-                timestamp: Date.now()
-              };
-              window.history.replaceState(newState, "", window.___location.href);
-            }
-            observed = true;
-            let redirectUrl = href.replace("www.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=").replace("m.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=");
-            window.___location.assign(redirectUrl);
-          }
-          const observer = new MutationObserver(checkVisibility);
-          observer.observe(document.body, {
-            childList: true,
-            subtree: true
-          });
-          setInterval(checkVisibility, 2000);
-        }
-        window.addEventListener("load", () => {
-          const pathname = window.___location.pathname;
-          const search = window.___location.search;
-          const hash = window.___location.hash;
-          const href = window.___location.href;
-          if (window.self === window.top && pathname === "/" && search === "" && hash === "" && !href.endsWith("/")) {
-            window.___location.href = href + "/";
-          }
-        });
-        if (typeof getHostFromProxyPrefixedURL === "function") {
-          try {
-            const host = getHostFromProxyPrefixedURL(window.___location.href);
-            if (host && host.indexOf("bing.com") !== -1) {
-              const restoreVisibility = () => {
-                const content = document.getElementById("b_content");
-                if (content && content.style.visibility === "hidden") {
-                  content.style.visibility = "visible";
+                Object.defineProperty(document, "___location", {
+                    set: function (value) {
+                        if (isInvalidLocationValue(value)) {
+                            console.warn("[document.___location setter] rejecting non-URL value:", value);
+                            return;
+                        }
+                        const stringValue = String(value);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[document.___location setter] original:", stringValue);
+                        }
+                        const rewritten = window.urlMeta.rewrite(stringValue);
+                        if (window.siteproxyLog) {
+                            window.siteproxyLog("[document.___location setter] rewritten:", rewritten);
+                        }
+                        if (rewritten === locationWrapper.originalLocation.href) {
+                            return;
+                        }
+                        locationWrapper.originalLocation.href = rewritten;
+                    },
+                    get: function () {
+                        return locationWrapper;
+                    },
+                    configurable: true
+                });
+                window.___location = new Proxy(window.___location, {
+                    get(target, property) {
+                        if (property in target) {
+                            const property = target[property];
+                            if (typeof property === "function") {
+                                return property.bind(target);
+                            } else {
+                                return property;
+                            }
+                        }
+                        return originalLocation[property];
+                    },
+                    set(target, property, value) {
+                        if (property in target) {
+                            target[property] = value;
+                            return true;
+                        }
+                        originalLocation[property] = value;
+                        return true;
+                    }
+                });
+                Object.defineProperty(document, "URL", {
+                    get() {
+                        return window.___location.href;
+                    },
+                    set(value) {
+                        window.___location.href = window.urlMeta.rewrite(value);
+                    },
+                    configurable: true
+                });
+                try {
+                    delete document.___domain;
+                    Object.defineProperty(document, "___domain", {
+                        get: function () {
+                            return getHostFromProxyPrefixedURL(document.URL);
+                        },
+                        set: function (value) {},
+                        configurable: true
+                    });
+                } catch (domainError) {
+                    console.warn("Failed to define document.___domain:", domainError);
                 }
-              };
-              document.addEventListener("DOMContentLoaded", restoreVisibility);
-              window.addEventListener("load", restoreVisibility);
-              setTimeout(restoreVisibility, 100);
-              setTimeout(restoreVisibility, 500);
-              setTimeout(restoreVisibility, 1500);
-            }
-          } catch (error) {}
+                try {
+                    Object.defineProperty(document, "domain", {
+                        get: function () {
+                            return getHostFromProxyPrefixedURL(document.URL);
+                        },
+                        set: function (value) {},
+                        configurable: true
+                    });
+                } catch (domainError2) {
+                    console.warn("Failed to define document.domain:", domainError2);
+                }
+                try {
+                    delete navigator.___serviceWorker;
+                    Object.defineProperty(navigator, "___serviceWorker", {
+                        value: (() => {
+                            const blockedError = new DOMException(
+                                "Service worker registration blocked by proxy",
+                                "NotAllowedError"
+                            );
+                            const neverPromise = new Promise((resolve, reject) => {});
+                            neverPromise.catch(() => {});
+                            const serviceWorkerStub = {
+                                controller: null,
+                                ready: neverPromise,
+                                onmessage: null,
+                                oncontrollerchange: null,
+                                register: function (scriptURL, options) {
+                                    return Promise.reject(blockedError);
+                                },
+                                getRegistrations: function () {
+                                    return Promise.resolve([]);
+                                },
+                                addEventListener: function (eventType, listener, options) {},
+                                removeEventListener: function (eventType, listener, options) {},
+                                dispatchEvent: function (event) {
+                                    return true;
+                                }
+                            };
+                            Object.defineProperty(serviceWorkerStub, "controller", {
+                                value: null,
+                                writable: false,
+                                configurable: false
+                            });
+                            return serviceWorkerStub;
+                        })(),
+                        writable: false,
+                        configurable: true
+                    });
+                } catch (serviceWorkerError) {
+                    console.warn("Failed to define navigator.___serviceWorker:", serviceWorkerError);
+                }
+                try {
+                    delete document.___requestStorageAccessFor;
+                    Object.defineProperty(document, "___requestStorageAccessFor", {
+                        value: function () {
+                            return Promise.reject(
+                                new DOMException("requestStorageAccessFor blocked by proxy", "NotAllowedError")
+                            );
+                        },
+                        writable: false,
+                        configurable: true
+                    });
+                } catch (storageAccessError) {
+                    console.warn("Failed to define document.___requestStorageAccessFor:", storageAccessError);
+                }
+                ["HTMLScriptElement", "HTMLImageElement", "HTMLIFrameElement"].forEach((elementName) => {
+                    const prototype = window[elementName]?.prototype;
+                    if (prototype) {
+                        const descriptor = Object.getOwnPropertyDescriptor(prototype, "src");
+                        if (descriptor && descriptor.set) {
+                            Object.defineProperty(prototype, "src", {
+                                get: descriptor.get,
+                                set: function (value) {
+                                    const rewritten = window.urlMeta.rewrite(value);
+                                    descriptor.set.call(this, rewritten);
+                                },
+                                configurable: true,
+                                enumerable: descriptor.enumerable
+                            });
+                        }
+                    }
+                });
+                if (typeof window.fetch === "function") {
+                    var originalFetch = window.fetch;
+                    window.fetch = new Proxy(originalFetch, {
+                        apply(callback, thisArg, args) {
+                            try {
+                                let [input, init] = args;
+                                const referer = getRefererFromLocation(
+                                    window.location.href,
+                                    proxy_real_protocol,
+                                    proxy_real_host
+                                );
+                                const headers = init
+                                    ? init.headers
+                                        ? new Headers(init.headers)
+                                        : new Headers()
+                                    : new Headers();
+                                headers.set("siteproxy-target-protocol", proxy_real_protocol);
+                                headers.set("siteproxy-target-host", proxy_real_host);
+                                headers.set("siteproxy-real-referer", referer);
+                                headers.set("siteproxy-window-location-pathname", window.___location.pathname);
+                                let requestInput = input;
+                                try {
+                                    if (typeof input === "string") {
+                                        requestInput = window.urlMeta.rewrite(input);
+                                    } else if (input instanceof Request) {
+                                        requestInput = new Request(window.urlMeta.rewrite(input.url), init || input);
+                                    } else if (input instanceof URL) {
+                                        requestInput = window.urlMeta.rewrite(input.href);
+                                    }
+                                } catch (error) {
+                                    requestInput = input;
+                                }
+                                args[0] = requestInput;
+                                if (init) {
+                                    init.headers = headers;
+                                } else {
+                                    args[1] = {
+                                        headers: headers
+                                    };
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            } catch (error) {
+                                console.error("fetch trap error:", error);
+                                if (args[1]) {
+                                    const headers = args[1].headers ? new Headers(args[1].headers) : new Headers();
+                                    headers.set("siteproxy-target-protocol", proxy_real_protocol);
+                                    headers.set("siteproxy-target-host", proxy_real_host);
+                                    args[1].headers = headers;
+                                } else {
+                                    args[1] = {
+                                        headers: new Headers()
+                                    };
+                                    args[1].headers.set("siteproxy-target-protocol", proxy_real_protocol);
+                                    args[1].headers.set("siteproxy-target-host", proxy_real_host);
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            }
+                        }
+                    });
+                }
+                var originalXhrOpen = XMLHttpRequest.prototype.open;
+                XMLHttpRequest.prototype.open = function (method, url, ...args) {
+                    try {
+                        url = window.urlMeta.rewrite(url);
+                        originalXhrOpen.call(this, method, url, ...args);
+                        this.setRequestHeader("siteproxy-target-protocol", proxy_real_protocol);
+                        this.setRequestHeader("siteproxy-target-host", proxy_real_host);
+                        const referer = getRefererFromLocation(
+                            window.location.href,
+                            proxy_real_protocol,
+                            proxy_real_host
+                        );
+                        this.setRequestHeader("siteproxy-real-referer", referer);
+                        this.setRequestHeader("siteproxy-window-location-pathname", window.___location.pathname);
+                    } catch (error) {
+                        console.error("XHR open trap error:", error);
+                        originalXhrOpen.call(this, method, url, ...args);
+                    }
+                };
+                if (typeof navigator.sendBeacon === "function") {
+                    var originalSendBeacon = navigator.sendBeacon;
+                    navigator.sendBeacon = function (url, ...data) {
+                        try {
+                            return originalSendBeacon.call(navigator, window.urlMeta.rewrite(String(url)), ...data);
+                        } catch (error) {
+                            console.error("sendBeacon trap error:", error);
+                            return originalSendBeacon.call(navigator, url, ...data);
+                        }
+                    };
+                }
+            })();
+            (function () {
+                const isCloudflareBeacon = (node) =>
+                    node &&
+                    node.nodeType === 1 &&
+                    node.tagName === "SCRIPT" &&
+                    (node.hasAttribute("data-cf-beacon") ||
+                        (node.getAttribute("src") || "").indexOf("static.cloudflareinsights.com") !== -1);
+                const removeNode = (node) => {
+                    try {
+                        node.remove();
+                    } catch (error) {}
+                };
+                document
+                    .querySelectorAll('script[data-cf-beacon], script[src*="cloudflareinsights"]')
+                    .forEach(removeNode);
+                new MutationObserver((mutations) => {
+                    for (const mutation of mutations) {
+                        for (const node of mutation.addedNodes) {
+                            if (isCloudflareBeacon(node)) {
+                                removeNode(node);
+                            }
+                        }
+                    }
+                }).observe(document.documentElement, {
+                    childList: true,
+                    subtree: true
+                });
+            })();
+            (function () {
+                const observedAttributes = [
+                    "src",
+                    "href",
+                    "action",
+                    "data-url",
+                    "srcset",
+                    "imagesrcset",
+                    "data-src",
+                    "poster",
+                    "cite",
+                    "manifest",
+                    "style"
+                ];
+                const observerOptions = {
+                    attributes: true,
+                    childList: true,
+                    subtree: true,
+                    attributeOldValue: true,
+                    characterDataOldValue: true,
+                    attributeFilter: observedAttributes
+                };
+                const rewriteStyleUrl = (value) =>
+                    String(value).replace(
+                        /url\\(\\s*(['"]?)([^)'"]+)\\1\\s*\\)/gi,
+                        (fullMatch, quote, url) => "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")"
+                    );
+                const srcsetAttributes = ["srcset", "imagesrcset"];
+                const rewriteAttributeValue = (name, value) => {
+                    const lowerName = String(name).toLowerCase();
+                    if (lowerName === "style") {
+                        if (typeof value === "string") {
+                            return rewriteStyleUrl(value);
+                        } else {
+                            return value;
+                        }
+                    }
+                    if (srcsetAttributes.indexOf(lowerName) === -1) {
+                        return window.urlMeta.rewrite(value);
+                    }
+                    const srcset = String(value);
+                    const isBlank = (value) => value.trim() === "";
+                    let result = "";
+                    let index = 0;
+                    while (index < srcset.length) {
+                        const start = index;
+                        while (index < srcset.length && (isBlank(srcset[index]) || srcset[index] === ",")) {
+                            index++;
+                        }
+                        result += srcset.slice(start, index);
+                        if (index >= srcset.length) {
+                            break;
+                        }
+                        const tokenStart = index;
+                        while (index < srcset.length && !isBlank(srcset[index])) {
+                            index++;
+                        }
+                        let candidate = srcset.slice(tokenStart, index);
+                        let trailingCommas = "";
+                        while (candidate.endsWith(",")) {
+                            candidate = candidate.slice(0, -1);
+                            trailingCommas += ",";
+                        }
+                        result += window.urlMeta.rewrite(candidate) + trailingCommas;
+                        if (trailingCommas) {
+                            continue;
+                        }
+                        const commaStart = index;
+                        while (index < srcset.length && srcset[index] !== ",") {
+                            index++;
+                        }
+                        result += srcset.slice(commaStart, index);
+                    }
+                    return result;
+                };
+                (function () {
+                    const urlAttributes = [
+                        "src",
+                        "href",
+                        "action",
+                        "poster",
+                        "data",
+                        "cite",
+                        "srcset",
+                        "data-src",
+                        "manifest",
+                        "style"
+                    ];
+                    const elementClasses = [
+                        "HTMLElement",
+                        "HTMLImageElement",
+                        "HTMLAnchorElement",
+                        "HTMLScriptElement",
+                        "HTMLLinkElement",
+                        "HTMLFormElement",
+                        "HTMLSourceElement",
+                        "HTMLVideoElement",
+                        "HTMLObjectElement",
+                        "HTMLQuoteElement",
+                        "HTMLModElement"
+                    ];
+                    elementClasses.forEach((className) => {
+                        const prototype = window[className] ? window[className].prototype : null;
+                        if (!prototype) {
+                            return;
+                        }
+                        urlAttributes.forEach((attribute) => {
+                            const descriptor = Object.getOwnPropertyDescriptor(prototype, attribute);
+                            if (descriptor && descriptor.set) {
+                                Object.defineProperty(prototype, attribute, {
+                                    set(value) {
+                                        const rewritten = rewriteAttributeValue(attribute, value);
+                                        return descriptor.set.call(this, rewritten);
+                                    },
+                                    get: descriptor.get,
+                                    configurable: true,
+                                    enumerable: descriptor.enumerable
+                                });
+                            }
+                        });
+                    });
+                })();
+                const OriginalImage = window.Image;
+                window.Image = function (...args) {
+                    const image = new OriginalImage(...args);
+                    return image;
+                };
+                const originalCreateElement = Document.prototype.createElement;
+                Document.prototype.createElement = function (tagName, options) {
+                    const element = originalCreateElement.call(this, tagName, options);
+                    return element;
+                };
+                function debounce(fn, delay) {
+                    let timer;
+                    return (...args) => {
+                        clearTimeout(timer);
+                        timer = setTimeout(() => fn(...args), delay);
+                    };
+                }
+                var originalSetAttribute = Element.prototype.setAttribute;
+                Element.prototype.setAttribute = new Proxy(originalSetAttribute, {
+                    apply(callback, thisArg, args) {
+                        try {
+                            let [attribute, value] = args;
+                            if (observedAttributes.includes(attribute) && value) {
+                                value = rewriteAttributeValue(attribute, value);
+                                if (thisArg.tagName.toLowerCase() === "script" && thisArg.hasAttribute("integrity")) {
+                                    thisArg.removeAttribute("integrity");
+                                }
+                            }
+                            args[1] = value;
+                            return Reflect.apply(callback, thisArg, args);
+                        } catch (error) {
+                            console.error("setAttribute trap error:", error);
+                            return originalSetAttribute.call(thisArg, attr, value);
+                        }
+                    }
+                });
+                var innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+                if (innerHtmlDescriptor && innerHtmlDescriptor.set) {
+                    Object.defineProperty(Element.prototype, "innerHTML", {
+                        set: function (value) {
+                            innerHtmlDescriptor.set.call(this, value);
+                            for (let child of this.children) {
+                                traverseAndModifyNode(child);
+                            }
+                        },
+                        get: innerHtmlDescriptor.get,
+                        configurable: true,
+                        enumerable: innerHtmlDescriptor.enumerable
+                    });
+                }
+                var outerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML");
+                if (outerHtmlDescriptor && outerHtmlDescriptor.set) {
+                    Object.defineProperty(Element.prototype, "outerHTML", {
+                        set: function (value) {
+                            outerHtmlDescriptor.set.call(this, value);
+                        },
+                        get: outerHtmlDescriptor.get,
+                        configurable: true,
+                        enumerable: outerHtmlDescriptor.enumerable
+                    });
+                }
+                var originalCloneNode = Node.prototype.cloneNode;
+                Node.prototype.cloneNode = function (deep) {
+                    var clone = originalCloneNode.call(this, deep);
+                    traverseAndModifyNode(clone);
+                    return clone;
+                };
+                var originalInsertAdjacentHTML = Element.prototype.insertAdjacentHTML;
+                Element.prototype.insertAdjacentHTML = function (position, html) {
+                    var container = document.createElement("div");
+                    container.innerHTML = html;
+                    traverseAndModifyNode(container);
+                    var rewrittenHtml = container.innerHTML;
+                    return originalInsertAdjacentHTML.call(this, position, rewrittenHtml);
+                };
+                function createObserver(callback) {
+                    return debounce((mutations, observer) => {
+                        observer.disconnect();
+                        mutations.forEach((mutation) => {
+                            if (mutation.type === "attributes" && observedAttributes.includes(mutation.attributeName)) {
+                                let attributeValue = mutation.target.getAttribute(mutation.attributeName);
+                                let rewrittenValue = rewriteAttributeValue(mutation.attributeName, attributeValue);
+                                if (rewrittenValue !== attributeValue) {
+                                    mutation.target.setAttribute(mutation.attributeName, rewrittenValue);
+                                }
+                                if (
+                                    mutation.attributeName === "src" &&
+                                    mutation.target.tagName.toLowerCase() === "script"
+                                ) {
+                                    mutation.target.removeAttribute("integrity");
+                                }
+                            } else if (mutation.type === "childList") {
+                                mutation.addedNodes.forEach((node) => traverseAndModifyNode(node));
+                            }
+                        });
+                        observer.observe(callback, observerOptions);
+                    }, 10);
+                }
+                window.debouncedAttributeChanged = createObserver(document.documentElement);
+                function traverseAndModifyNode(node) {
+                    if (node._traversed) {
+                        return;
+                    }
+                    node._traversed = true;
+                    node.childNodes.forEach(traverseAndModifyNode);
+                    if (node.nodeType === Node.ELEMENT_NODE) {
+                        observedAttributes.forEach((attribute) => {
+                            if (node.hasAttribute(attribute)) {
+                                let value = node.getAttribute(attribute);
+                                let rewritten = rewriteAttributeValue(attribute, value);
+                                if (rewritten !== value) {
+                                    node.setAttribute(attribute, rewritten);
+                                }
+                                if (attribute === "src" && node.tagName.toLowerCase() === "script") {
+                                    node.removeAttribute("integrity");
+                                }
+                            }
+                        });
+                    }
+                    if (node.tagName && node.tagName.toLowerCase() === "iframe" && !node._loadListenerAdded) {
+                        node._loadListenerAdded = true;
+                        node.addEventListener("load", () => {
+                            if (node.contentDocument && !node.contentDocument._observerSet) {
+                                node.contentDocument._observerSet = true;
+                                traverseAndModifyNode(node.contentDocument);
+                                if (node.contentDocument.documentElement) {
+                                    let observer = new MutationObserver(
+                                        createObserver(node.contentDocument.documentElement)
+                                    );
+                                    observer.observe(node.contentDocument.documentElement, observerOptions);
+                                }
+                            }
+                        });
+                    }
+                    if (node.tagName && node.tagName.toLowerCase() === "iframe") {
+                        const contentDocument = node.contentDocument;
+                        if (contentDocument && !contentDocument._observerSet) {
+                            contentDocument._observerSet = true;
+                            traverseAndModifyNode(contentDocument);
+                            if (contentDocument.documentElement) {
+                                let observer = new MutationObserver(createObserver(contentDocument.documentElement));
+                                observer.observe(contentDocument.documentElement, observerOptions);
+                            }
+                        }
+                    }
+                }
+                window.traverseAndModifyNode = traverseAndModifyNode;
+            })();
+            (function () {
+                console.log("[siteproxy] Service Worker section starting");
+                function postCurrentLocation() {
+                    if (!proxy_real_protocol || window.self !== window.top) {
+                        return;
+                    }
+                    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
+                        window.proxy_worker_registration.active.postMessage({
+                            type: "PROXY_CUR_LOCATION",
+                            data: {
+                                protocol: proxy_real_protocol,
+                                host: proxy_real_host
+                            }
+                        });
+                    }
+                }
+                if ("serviceWorker" in navigator) {
+                    console.log("[siteproxy] Service worker supported, checking registrations");
+                    var serviceWorkerRegistrations;
+                    navigator.serviceWorker
+                        .getRegistrations()
+                        .then(function (registrations) {
+                            serviceWorkerRegistrations = registrations;
+                            console.log("[siteproxy] Number of registrations:", serviceWorkerRegistrations.length);
+                            var hasRegistration = serviceWorkerRegistrations.some(function (registration) {
+                                if (
+                                    registration.active &&
+                                    registration.active.scriptURL.includes("siteproxy_service_worker.js")
+                                ) {
+                                    console.log("!!! proxy service worker already registered.");
+                                    window.proxy_worker_registration = registration;
+                                    postCurrentLocation();
+                                    try {
+                                        registration.update();
+                                    } catch (error) {}
+                                    return true;
+                                }
+                                return false;
+                            });
+                            if (!hasRegistration) {
+                                if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
+                                    return;
+                                }
+                                navigator.serviceWorker.getRegistrations().then(function (registrations) {
+                                    registrations.forEach(function (registration) {
+                                        try {
+                                            if (
+                                                new URL(registration.scope).pathname === "/" &&
+                                                registration.active &&
+                                                registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !==
+                                                    -1
+                                            ) {
+                                                registration.unregister();
+                                            }
+                                        } catch (error) {}
+                                    });
+                                });
+                                const serviceWorkerPrefix = config_token_prefix.endsWith("/")
+                                    ? config_token_prefix
+                                    : config_token_prefix + "/";
+                                const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
+                                navigator.serviceWorker
+                                    .register(
+                                        serviceWorkerPath +
+                                            "?proxy_real_protocol=" +
+                                            encodeURIComponent(proxy_real_protocol) +
+                                            "&proxy_real_host=" +
+                                            encodeURIComponent(proxy_real_host) +
+                                            "&v=4"
+                                    )
+                                    .then(
+                                        function (registration) {
+                                            console.log(
+                                                "siteproxy_service_worker registration successful with scope: ",
+                                                registration.scope,
+                                                "protocol:",
+                                                proxy_real_protocol,
+                                                "host:",
+                                                proxy_real_host
+                                            );
+                                            window.proxy_worker_registration = registration;
+                                            postCurrentLocation();
+                                        },
+                                        function (error) {
+                                            console.error("siteproxy_service_worker registration failed: ", error);
+                                        }
+                                    );
+                            }
+                        })
+                        .catch(function (error) {
+                            console.error("SW get reg error:", error);
+                        });
+                }
+            })();
+            (function () {
+                window.cookieInterceptionRan = true;
+                let proxyTokenPrefix = config_token_prefix;
+                if (!proxyTokenPrefix.endsWith("/")) {
+                    proxyTokenPrefix += "/";
+                }
+                proxyTokenPrefix += proxy_real_protocol + "/" + proxy_real_host + "/";
+                if (!proxyTokenPrefix.startsWith("/")) {
+                    proxyTokenPrefix = "/" + proxyTokenPrefix;
+                }
+                let proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
+                if (proxyHost.indexOf(":") !== -1) {
+                    proxyHost = proxyHost.substring(0, proxyHost.indexOf(":"));
+                }
+                const slashIndex = proxyHost.indexOf("/");
+                if (slashIndex !== -1) {
+                    proxyHost = proxyHost.substring(0, slashIndex);
+                }
+                console.log("[siteproxy] cookiePath:", proxyTokenPrefix, "proxy_host:", proxyHost);
+                let proxyCookies = new Set();
+                function isExpired(timestamp) {
+                    const lastTime = new Date(timestamp);
+                    const now = new Date();
+                    return lastTime < now;
+                }
+                function rewriteCookie(cookie) {
+                    console.log("[siteproxy] clientCookieModify called with:", cookie);
+                    const nameMatch = cookie.match(/^([^=]+)=/);
+                    const cookieName = nameMatch ? nameMatch[1] : "";
+                    const isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
+                    if (!isProxyCookie) {
+                        proxyCookies.add(cookieName);
+                    }
+                    const hasExpires = /Expires\\s*=/i.test(cookie);
+                    const hasMaxAge = /Max-Age\\s*=/i.test(cookie);
+                    let rewritten = cookie.replace(/Domain\\s*=\\s*[^;]*?(;|$)/gi, "Domain=" + proxyHost + ";");
+                    const pathMatch = cookie.match(/Path\\s*=\\s*([^;]*)(;|$)/i);
+                    let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
+                    if (!cookiePath.startsWith("/")) {
+                        cookiePath = "/" + cookiePath;
+                    }
+                    let newPath;
+                    if (isProxyCookie) {
+                        newPath = "/";
+                    } else if (cookiePath === "/") {
+                        newPath = proxyTokenPrefix;
+                    } else {
+                        const tokenPrefixWithoutSlash = proxyTokenPrefix.endsWith("/")
+                            ? proxyTokenPrefix.slice(0, -1)
+                            : proxyTokenPrefix;
+                        if (
+                            cookiePath.startsWith(tokenPrefixWithoutSlash) &&
+                            (cookiePath.length === tokenPrefixWithoutSlash.length ||
+                                cookiePath[tokenPrefixWithoutSlash.length] === "/")
+                        ) {
+                            newPath = cookiePath;
+                        } else {
+                            newPath = proxyTokenPrefix.slice(0, -1) + cookiePath;
+                        }
+                    }
+                    if (/Path\\s*=/i.test(rewritten)) {
+                        rewritten = rewritten.replace(/Path\\s*=\\s*([^;]*)(;|$)/gi, "Path=" + newPath + ";");
+                    } else {
+                        rewritten += "; Path=" + newPath + ";";
+                    }
+                    if (!/Domain\\s*=/i.test(rewritten)) {
+                        rewritten += "; Domain=" + proxyHost + ";";
+                    }
+                    if (!isProxyCookie) {
+                        rewritten = rewritten.replace(/Max-Age\\s*=\\s*[^;]*?(;|$)/gi, "");
+                        const expiresMatch = rewritten.match(/Expires\\s*=\\s*([^;]*?)(;|$)/i);
+                        if (expiresMatch) {
+                            const expiresValue = expiresMatch[1];
+                            if (!isExpired(expiresValue)) {
+                                rewritten = rewritten.replace(/Expires\\s*=\\s*([^;]*?)(;|$)/gi, "");
+                                rewritten += "; Max-Age=1800";
+                            }
+                        } else if (!hasExpires && !hasMaxAge) {
+                            rewritten += "; Max-Age=1800";
+                        }
+                    }
+                    rewritten = rewritten.replace(/; ;|;;/g, ";");
+                    console.log("[siteproxy] clientCookieModify returning:", rewritten);
+                    return rewritten;
+                }
+                const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+                if (cookieDescriptor) {
+                    const originalCookieGetter = cookieDescriptor.get;
+                    const originalCookieSetter = cookieDescriptor.set;
+                    function removeRootPathCookies() {
+                        try {
+                            const cookieString = originalCookieGetter.call(document);
+                            if (!cookieString) {
+                                return;
+                            }
+                            const cookies = cookieString.split("; ");
+                            for (let cookie of cookies) {
+                                const equalsIndex = cookie.indexOf("=");
+                                if (equalsIndex === -1) {
+                                    continue;
+                                }
+                                const cookieName = cookie.substring(0, equalsIndex);
+                                if (cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol") {
+                                    continue;
+                                }
+                                if (proxyCookies.has(cookieName)) {
+                                    continue;
+                                }
+                                const expiredCookie =
+                                    cookieName +
+                                    "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=" +
+                                    proxyHost;
+                                originalCookieSetter.call(document, expiredCookie);
+                            }
+                        } catch (error) {
+                            console.error("[siteproxy] removeRootPathCookies error:", error);
+                        }
+                    }
+                    Object.defineProperty(document, "cookie", {
+                        get: originalCookieGetter,
+                        set: function (cookie) {
+                            const rewritten = rewriteCookie(cookie);
+                            console.log("[siteproxy] cookie setter modified:", rewritten);
+                            try {
+                                const result = originalCookieSetter.call(this, rewritten);
+                                removeRootPathCookies();
+                                return result;
+                            } catch (error) {
+                                console.error("[siteproxy] cookie setter error:", error);
+                                throw error;
+                            }
+                        },
+                        configurable: true,
+                        enumerable: cookieDescriptor.enumerable
+                    });
+                }
+                document.cookie = "proxy_real_host=" + proxy_real_host + "; path=/; max-age=3600";
+                document.cookie = "proxy_real_protocol=" + proxy_real_protocol + "; path=/; max-age=3600";
+            })();
+            (function () {
+                function delay(milliseconds) {
+                    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+                }
+                window.delay = delay;
+                function showTopBar() {
+                    var lastShown = localStorage ? localStorage.getItem("topBarLastShown") : null;
+                    var now = new Date().getTime();
+                    if (lastShown && now - parseInt(lastShown) < 86400000) {
+                        return;
+                    }
+                    var topBar = document.createElement("div");
+                    topBar.style.position = "fixed";
+                    topBar.style.top = "0";
+                    topBar.style.left = "0";
+                    topBar.style.width = "100%";
+                    topBar.style.backgroundColor = "#ff0000";
+                    topBar.style.color = "#ffffff";
+                    topBar.style.textAlign = "center";
+                    topBar.style.fontSize = "13px";
+                    topBar.style.lineHeight = "20px";
+                    topBar.style.fontWeight = "bold";
+                    topBar.style.zIndex = "10000";
+                    topBar.style.padding = "5px 0";
+                    var closeButton = document.createElement("span");
+                    closeButton.innerHTML = "&times;";
+                    closeButton.style.position = "absolute";
+                    closeButton.style.right = "10px";
+                    closeButton.style.top = "50%";
+                    closeButton.style.transform = "translateY(-50%)";
+                    closeButton.style.cursor = "pointer";
+                    closeButton.style.fontSize = "20px";
+                    closeButton.style.lineHeight = "20px";
+                    closeButton.onclick = function () {
+                        topBar.style.display = "none";
+                        document.body.style.marginTop = "0";
+                        if (localStorage) {
+                            localStorage.setItem("topBarLastShown", now.toString());
+                        }
+                    };
+                    topBar.innerHTML =
+                        '!!! This is a SiteProxy proxied website, do not enter your personal information. Refer to: <a href="https://github.com/netptop/siteproxy" target="_blank" style="color: #ffffff; text-decoration: underline;">https://github.com/netptop/siteproxy</a> for details !!!';
+                    topBar.appendChild(closeButton);
+                    document.body.insertBefore(topBar, document.body.firstChild);
+                    document.body.style.marginTop = topBar.offsetHeight + "px";
+                }
+                if (window.___location.pathname.includes("github.com")) {
+                    setTimeout(() => {
+                        var form = document.querySelector("form");
+                        if (form) {
+                            form.addEventListener("submit", function (event) {
+                                event.preventDefault();
+                                const formAction = event.target.action;
+                                const formMethod = event.target.method || "POST";
+                                const formData = new FormData(event.target);
+                                let headers = {};
+                                fetch(formAction, {
+                                    method: formMethod,
+                                    body: formData,
+                                    headers: headers
+                                })
+                                    .then((response) => {
+                                        window.location.href = response.url;
+                                    })
+                                    .catch((error) => {
+                                        console.error("Error in form submission fetch", error);
+                                    });
+                            });
+                        }
+                    }, 4000);
+                }
+                function restoreBingVisibility() {
+                    if (typeof navigator === "object" && navigator.userAgent.includes("jsdom")) {
+                        return;
+                    }
+                    let observed = false;
+                    function checkVisibility() {
+                        if (observed) {
+                            return;
+                        }
+                        const href = window.___location.href;
+                        const isYouTube =
+                            href.includes("www.youtube.com/watch?v=") || href.includes("m.youtube.com/watch?v=");
+                        if (!isYouTube) {
+                            return;
+                        }
+                        if (window.history && window.history.state && window.history.state.ytRedirected) {
+                            const historyState = window.history.state;
+                            if (historyState.timestamp && Date.now() - historyState.timestamp < 2000) {
+                                return;
+                            }
+                            window.history.replaceState(
+                                {
+                                    ...historyState,
+                                    ytRedirected: false,
+                                    timestamp: undefined
+                                },
+                                "",
+                                window.___location.href
+                            );
+                            return;
+                        }
+                        if (window.history) {
+                            const newState = {
+                                ...window.history.state,
+                                ytRedirected: true,
+                                timestamp: Date.now()
+                            };
+                            window.history.replaceState(newState, "", window.___location.href);
+                        }
+                        observed = true;
+                        let redirectUrl = href
+                            .replace("www.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=")
+                            .replace("m.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=");
+                        window.___location.assign(redirectUrl);
+                    }
+                    const observer = new MutationObserver(checkVisibility);
+                    observer.observe(document.body, {
+                        childList: true,
+                        subtree: true
+                    });
+                    setInterval(checkVisibility, 2000);
+                }
+                window.addEventListener("load", () => {
+                    const pathname = window.___location.pathname;
+                    const search = window.___location.search;
+                    const hash = window.___location.hash;
+                    const href = window.___location.href;
+                    if (
+                        window.self === window.top &&
+                        pathname === "/" &&
+                        search === "" &&
+                        hash === "" &&
+                        !href.endsWith("/")
+                    ) {
+                        window.___location.href = href + "/";
+                    }
+                });
+                if (typeof getHostFromProxyPrefixedURL === "function") {
+                    try {
+                        const host = getHostFromProxyPrefixedURL(window.___location.href);
+                        if (host && host.indexOf("bing.com") !== -1) {
+                            const restoreVisibility = () => {
+                                const content = document.getElementById("b_content");
+                                if (content && content.style.visibility === "hidden") {
+                                    content.style.visibility = "visible";
+                                }
+                            };
+                            document.addEventListener("DOMContentLoaded", restoreVisibility);
+                            window.addEventListener("load", restoreVisibility);
+                            setTimeout(restoreVisibility, 100);
+                            setTimeout(restoreVisibility, 500);
+                            setTimeout(restoreVisibility, 1500);
+                        }
+                    } catch (error) {}
+                }
+                document.addEventListener("DOMContentLoaded", () => {
+                    traverseAndModifyNode(document.documentElement);
+                    showTopBar();
+                    if (typeof navigator === "object" && !navigator.userAgent.includes("jsdom")) {
+                        restoreBingVisibility();
+                    }
+                });
+                window.siteproxyAttributeChanged = window.debouncedAttributeChanged;
+                window.removeProxyPrefix = (url) => window.urlMeta.unrewrite(url);
+                window.siteproxyRegReplacement = (url) => window.urlMeta.rewrite(url);
+            })();
+        } catch (error) {
+            console.error("siteproxy injection error", error, error && error.stack, "typeof:", typeof error);
         }
-        document.addEventListener("DOMContentLoaded", () => {
-          traverseAndModifyNode(document.documentElement);
-          showTopBar();
-          if (typeof navigator === "object" && !navigator.userAgent.includes("jsdom")) {
-            restoreBingVisibility();
-          }
-        });
-        window.siteproxyAttributeChanged = window.debouncedAttributeChanged;
-        window.removeProxyPrefix = url => window.urlMeta.unrewrite(url);
-        window.siteproxyRegReplacement = url => window.urlMeta.rewrite(url);
-      })();
-    } catch (error) {
-      console.error("siteproxy injection error", error, error && error.stack, "typeof:", typeof error);
     }
-  }
-}).call(typeof window !== "undefined" ? window : globalThis);`;
+}).call(typeof window !== "undefined" ? window : globalThis);
+`;
 
 // src/assets/service-worker.js.txt
-var service_worker_js_default = '/*\n * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).\n * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.\n * This is a reverse-engineered equivalent, not the original source.\n * See README.md in this directory for scope and limitations.\n */\nconst proxy_url_prefix = "http://localhost:5006/user22334455/";\nconst proxy_real_protocol = "https";\nconst proxy_real_host = "example.com";\nconst config_proxy_url = "http://localhost:5006";\nconst config_token_prefix = "/user22334455/";\nvar hostMap = {};\nfunction stripProxyPrefix(url) {\n  if (!url.startsWith(proxy_url_prefix)) {\n    return null;\n  }\n  const path = url.substring(proxy_url_prefix.length);\n  const parts = path.split("/");\n  if (parts.length >= 2) {\n    const protocol = parts[0];\n    const host = parts[1];\n    return {\n      protocol: protocol,\n      host: host\n    };\n  }\n  return null;\n}\nfunction cleanHostMap() {\n  const now = Date.now();\n  for (let key in hostMap) {\n    if (now > hostMap[key].lasttime + 30000) {\n      delete hostMap[key];\n    }\n  }\n}\nsetInterval(cleanHostMap, 2000);\nlet decodeProxiedUrl = input => {\n  input = input.replace(new RegExp(proxy_url_prefix + "(http[s]?)/([^/]+)", "g"), "$1://$2");\n  input = input.replace(/___location/g, "location");\n  input = input.replace(/___URL/g, "URL");\n  input = input.replace(/___domain/g, "domain");\n  input = input.replace(/___pushState/g, "pushState");\n  input = input.replace(/___replaceState/g, "replaceState");\n  input = input.replace(/navigator.___serviceWorker/g, "navigator.serviceWorker");\n  input = input.replace(/document.___requestStorageAccessFor/g, "document.requestStorageAccessFor");\n  return input;\n};\nself.addEventListener("message", event => {\n  if (event.data.type === "PROXY_CUR_LOCATION") {\n    if (event.data.data.protocol !== "undefined" && event.data.data.host !== "undefined" && (event.data.data.protocol !== self.proxy_target_protocol || event.data.data.host !== self.proxy_target_host)) {\n      self.proxy_target_protocol = event.data.data.protocol;\n      self.proxy_target_host = event.data.data.host;\n    }\n  } else if (event.data.type === "PROXY_URL_HOST_MAP") {\n    hostMap[event.data.data.pathname] = {\n      real_protocol: event.data.data.real_protocol,\n      real_host: event.data.data.real_host,\n      lasttime: Date.now()\n    };\n  }\n});\nself.addEventListener("install", event => {\n  self.skipWaiting();\n});\nself.addEventListener("activate", event => {\n  event.waitUntil(self.clients.claim());\n});\nconst SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);\nfunction hasSiteProxyHeader(payload) {\n  if (payload.byteLength < SITEPROXY_HEADER.length) {\n    return false;\n  }\n  for (let index = 0; index < SITEPROXY_HEADER.length; index++) {\n    if (payload[index] !== SITEPROXY_HEADER[index]) {\n      return false;\n    }\n  }\n  return true;\n}\nasync function decodeOversizedHeaders(response) {\n  if (response.headers.get("x-siteproxy-body-headers") !== "1") {\n    return response;\n  }\n  let buffer;\n  try {\n    buffer = await response.arrayBuffer();\n  } catch (error) {\n    return response;\n  }\n  const bytes = new Uint8Array(buffer);\n  if (!hasSiteProxyHeader(bytes)) {\n    return new Response(buffer, {\n      status: response.status,\n      statusText: response.statusText,\n      headers: response.headers\n    });\n  }\n  const offset = SITEPROXY_HEADER.length;\n  if (bytes.byteLength < offset + 4) {\n    return response;\n  }\n  const headerLength = bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3];\n  if (headerLength < 0 || headerLength > bytes.byteLength - offset - 4) {\n    return response;\n  }\n  const bodyStart = offset + 4;\n  const bodyEnd = bodyStart + headerLength;\n  let headerJson;\n  try {\n    headerJson = JSON.parse(new TextDecoder("utf-8").decode(bytes.subarray(bodyStart, bodyEnd)));\n  } catch (parseError) {\n    return response;\n  }\n  const body = bytes.subarray(bodyEnd);\n  const headers = new Headers();\n  response.headers.forEach((value, name) => {\n    const lowerName = name.toLowerCase();\n    if (lowerName === "x-siteproxy-body-headers") {\n      return;\n    }\n    if (lowerName === "content-length") {\n      return;\n    }\n    if (lowerName === "content-encoding") {\n      return;\n    }\n    headers.append(name, value);\n  });\n  for (const headerPairs in headerJson) {\n    headers.set(headerPairs, headerJson[headerPairs]);\n  }\n  headers.set("content-length", String(body.byteLength));\n  return new Response(body, {\n    status: response.status,\n    statusText: response.statusText,\n    headers: headers\n  });\n}\nself.addEventListener("fetch", event => {\n  event.respondWith((async () => {\n    const requestUrl = new URL(event.request.url);\n    if (requestUrl.hostname === "static.cloudflareinsights.com") {\n      return new Response("", {\n        status: 200,\n        headers: {\n          "content-type": "text/javascript"\n        }\n      });\n    }\n    let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;\n    let targetHost = self.proxy_target_host || proxy_real_host;\n    let hostMatch = null;\n    if (event.clientId) {\n      hostMatch = await self.clients.get(event.clientId);\n    }\n    if (hostMatch && hostMatch.url && hostMatch.url.startsWith(proxy_url_prefix)) {\n      const mappedUrl = stripProxyPrefix(hostMatch.url);\n      if (mappedUrl) {\n        targetProtocol = mappedUrl.protocol;\n        targetHost = mappedUrl.host;\n      }\n    } else {\n      const referer = event.request.headers.get("referer");\n      if (referer) {\n        const unproxiedReferer = stripProxyPrefix(referer);\n        if (unproxiedReferer) {\n          targetProtocol = unproxiedReferer.protocol;\n          targetHost = unproxiedReferer.host;\n        }\n      }\n    }\n    let targetOrigin = targetProtocol + "://" + targetHost;\n    let targetUrl = event.request.url;\n    let headers = new Headers(event.request.headers);\n    headers.set("siteproxy-newreferer", targetOrigin);\n    headers.set("siteproxy-sw", "1");\n    let decodedSearch = decodeProxiedUrl(requestUrl.search);\n    const serviceWorkerPrefix = config_token_prefix.endsWith("/") ? config_token_prefix : config_token_prefix + "/";\n    const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";\n    const isInternalRequest = config_proxy_url.endsWith(requestUrl.host) && (requestUrl.pathname === "/siteproxy-response-injected.js" || requestUrl.pathname === serviceWorkerPath);\n    if (targetProtocol != "undefined" && !isInternalRequest) {\n      if (!requestUrl.pathname.startsWith(config_token_prefix)) {\n        if (targetHost !== requestUrl.host && !config_proxy_url.endsWith(requestUrl.host)) {\n          targetHost = requestUrl.host;\n        } else if (headers.get("siteproxy-target-host") && config_proxy_url.endsWith(requestUrl.host) && !requestUrl.pathname.includes(config_token_prefix)) {\n          targetProtocol = headers.get("siteproxy-target-protocol");\n          targetHost = headers.get("siteproxy-target-host");\n          targetOrigin = headers.get("siteproxy-real-referer");\n          headers.set("siteproxy-newreferer", targetOrigin);\n        }\n        if (!config_proxy_url.endsWith(targetHost)) {\n          targetUrl = proxy_url_prefix + targetProtocol + "/" + targetHost + requestUrl.pathname + decodedSearch;\n        }\n      }\n    }\n    const requestInit = {\n      method: event.request.method,\n      headers: headers,\n      mode: "cors",\n      credentials: "include",\n      redirect: event.request.redirect\n    };\n    if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {\n      const clonedRequest = event.request.clone();\n      const contentType = clonedRequest.headers.get("Content-Type");\n      const contentEncoding = clonedRequest.headers.get("Content-Encoding");\n      if (!contentEncoding && contentType && (contentType.includes("json") || contentType.includes("text") || contentType.includes("form"))) {\n        let bodyText = await clonedRequest.text();\n        bodyText = decodeProxiedUrl(bodyText);\n        requestInit.body = bodyText;\n      } else {\n        let bodyBuffer = await clonedRequest.arrayBuffer();\n        requestInit.body = bodyBuffer;\n      }\n      const requestWithBody = new Request(targetUrl, requestInit);\n      return fetch(requestWithBody).then(decodeOversizedHeaders);\n    } else {\n      const requestNoBody = new Request(targetUrl, requestInit);\n      return fetch(requestNoBody).then(bodyParam1 => {\n        if (bodyParam1.status === 404) {\n          return new Promise(bodyParam2 => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(decodeOversizedHeaders);\n        }\n        return decodeOversizedHeaders(bodyParam1);\n      });\n    }\n  })());\n});';
+var service_worker_js_default = '/*\n * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).\n * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.\n * This is a reverse-engineered equivalent, not the original source.\n * See README.md in this directory for scope and limitations.\n */\nconst proxy_url_prefix = "http://localhost:5006/user22334455/";\nconst proxy_real_protocol = "https";\nconst proxy_real_host = "example.com";\nconst config_proxy_url = "http://localhost:5006";\nconst config_token_prefix = "/user22334455/";\nvar hostMap = {};\nfunction stripProxyPrefix(url) {\n    if (!url.startsWith(proxy_url_prefix)) {\n        return null;\n    }\n    const path = url.substring(proxy_url_prefix.length);\n    const parts = path.split("/");\n    if (parts.length >= 2) {\n        const protocol = parts[0];\n        const host = parts[1];\n        return {\n            protocol: protocol,\n            host: host\n        };\n    }\n    return null;\n}\nfunction cleanHostMap() {\n    const now = Date.now();\n    for (let key in hostMap) {\n        if (now > hostMap[key].lasttime + 30000) {\n            delete hostMap[key];\n        }\n    }\n}\nsetInterval(cleanHostMap, 2000);\nlet decodeProxiedUrl = (input) => {\n    input = input.replace(new RegExp(proxy_url_prefix + "(http[s]?)/([^/]+)", "g"), "$1://$2");\n    input = input.replace(/___location/g, "location");\n    input = input.replace(/___URL/g, "URL");\n    input = input.replace(/___domain/g, "domain");\n    input = input.replace(/___pushState/g, "pushState");\n    input = input.replace(/___replaceState/g, "replaceState");\n    input = input.replace(/navigator.___serviceWorker/g, "navigator.serviceWorker");\n    input = input.replace(/document.___requestStorageAccessFor/g, "document.requestStorageAccessFor");\n    return input;\n};\nself.addEventListener("message", (event) => {\n    if (event.data.type === "PROXY_CUR_LOCATION") {\n        if (\n            event.data.data.protocol !== "undefined" &&\n            event.data.data.host !== "undefined" &&\n            (event.data.data.protocol !== self.proxy_target_protocol || event.data.data.host !== self.proxy_target_host)\n        ) {\n            self.proxy_target_protocol = event.data.data.protocol;\n            self.proxy_target_host = event.data.data.host;\n        }\n    } else if (event.data.type === "PROXY_URL_HOST_MAP") {\n        hostMap[event.data.data.pathname] = {\n            real_protocol: event.data.data.real_protocol,\n            real_host: event.data.data.real_host,\n            lasttime: Date.now()\n        };\n    }\n});\nself.addEventListener("install", (event) => {\n    self.skipWaiting();\n});\nself.addEventListener("activate", (event) => {\n    event.waitUntil(self.clients.claim());\n});\nconst SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);\nfunction hasSiteProxyHeader(payload) {\n    if (payload.byteLength < SITEPROXY_HEADER.length) {\n        return false;\n    }\n    for (let index = 0; index < SITEPROXY_HEADER.length; index++) {\n        if (payload[index] !== SITEPROXY_HEADER[index]) {\n            return false;\n        }\n    }\n    return true;\n}\nasync function decodeOversizedHeaders(response) {\n    if (response.headers.get("x-siteproxy-body-headers") !== "1") {\n        return response;\n    }\n    let buffer;\n    try {\n        buffer = await response.arrayBuffer();\n    } catch (error) {\n        return response;\n    }\n    const bytes = new Uint8Array(buffer);\n    if (!hasSiteProxyHeader(bytes)) {\n        return new Response(buffer, {\n            status: response.status,\n            statusText: response.statusText,\n            headers: response.headers\n        });\n    }\n    const offset = SITEPROXY_HEADER.length;\n    if (bytes.byteLength < offset + 4) {\n        return response;\n    }\n    const headerLength =\n        (bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3];\n    if (headerLength < 0 || headerLength > bytes.byteLength - offset - 4) {\n        return response;\n    }\n    const bodyStart = offset + 4;\n    const bodyEnd = bodyStart + headerLength;\n    let headerJson;\n    try {\n        headerJson = JSON.parse(new TextDecoder("utf-8").decode(bytes.subarray(bodyStart, bodyEnd)));\n    } catch (parseError) {\n        return response;\n    }\n    const body = bytes.subarray(bodyEnd);\n    const headers = new Headers();\n    response.headers.forEach((value, name) => {\n        const lowerName = name.toLowerCase();\n        if (lowerName === "x-siteproxy-body-headers") {\n            return;\n        }\n        if (lowerName === "content-length") {\n            return;\n        }\n        if (lowerName === "content-encoding") {\n            return;\n        }\n        headers.append(name, value);\n    });\n    for (const headerPairs in headerJson) {\n        headers.set(headerPairs, headerJson[headerPairs]);\n    }\n    headers.set("content-length", String(body.byteLength));\n    return new Response(body, {\n        status: response.status,\n        statusText: response.statusText,\n        headers: headers\n    });\n}\nself.addEventListener("fetch", (event) => {\n    event.respondWith(\n        (async () => {\n            const requestUrl = new URL(event.request.url);\n            if (requestUrl.hostname === "static.cloudflareinsights.com") {\n                return new Response("", {\n                    status: 200,\n                    headers: {\n                        "content-type": "text/javascript"\n                    }\n                });\n            }\n            let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;\n            let targetHost = self.proxy_target_host || proxy_real_host;\n            let hostMatch = null;\n            if (event.clientId) {\n                hostMatch = await self.clients.get(event.clientId);\n            }\n            if (hostMatch && hostMatch.url && hostMatch.url.startsWith(proxy_url_prefix)) {\n                const mappedUrl = stripProxyPrefix(hostMatch.url);\n                if (mappedUrl) {\n                    targetProtocol = mappedUrl.protocol;\n                    targetHost = mappedUrl.host;\n                }\n            } else {\n                const referer = event.request.headers.get("referer");\n                if (referer) {\n                    const unproxiedReferer = stripProxyPrefix(referer);\n                    if (unproxiedReferer) {\n                        targetProtocol = unproxiedReferer.protocol;\n                        targetHost = unproxiedReferer.host;\n                    }\n                }\n            }\n            let targetOrigin = targetProtocol + "://" + targetHost;\n            let targetUrl = event.request.url;\n            let headers = new Headers(event.request.headers);\n            headers.set("siteproxy-newreferer", targetOrigin);\n            headers.set("siteproxy-sw", "1");\n            let decodedSearch = decodeProxiedUrl(requestUrl.search);\n            const serviceWorkerPrefix = config_token_prefix.endsWith("/")\n                ? config_token_prefix\n                : config_token_prefix + "/";\n            const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";\n            const isInternalRequest =\n                config_proxy_url.endsWith(requestUrl.host) &&\n                (requestUrl.pathname === "/siteproxy-response-injected.js" ||\n                    requestUrl.pathname === serviceWorkerPath);\n            if (targetProtocol != "undefined" && !isInternalRequest) {\n                if (!requestUrl.pathname.startsWith(config_token_prefix)) {\n                    if (targetHost !== requestUrl.host && !config_proxy_url.endsWith(requestUrl.host)) {\n                        targetHost = requestUrl.host;\n                    } else if (\n                        headers.get("siteproxy-target-host") &&\n                        config_proxy_url.endsWith(requestUrl.host) &&\n                        !requestUrl.pathname.includes(config_token_prefix)\n                    ) {\n                        targetProtocol = headers.get("siteproxy-target-protocol");\n                        targetHost = headers.get("siteproxy-target-host");\n                        targetOrigin = headers.get("siteproxy-real-referer");\n                        headers.set("siteproxy-newreferer", targetOrigin);\n                    }\n                    if (!config_proxy_url.endsWith(targetHost)) {\n                        targetUrl =\n                            proxy_url_prefix + targetProtocol + "/" + targetHost + requestUrl.pathname + decodedSearch;\n                    }\n                }\n            }\n            const requestInit = {\n                method: event.request.method,\n                headers: headers,\n                mode: "cors",\n                credentials: "include",\n                redirect: event.request.redirect\n            };\n            if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {\n                const clonedRequest = event.request.clone();\n                const contentType = clonedRequest.headers.get("Content-Type");\n                const contentEncoding = clonedRequest.headers.get("Content-Encoding");\n                if (\n                    !contentEncoding &&\n                    contentType &&\n                    (contentType.includes("json") || contentType.includes("text") || contentType.includes("form"))\n                ) {\n                    let bodyText = await clonedRequest.text();\n                    bodyText = decodeProxiedUrl(bodyText);\n                    requestInit.body = bodyText;\n                } else {\n                    let bodyBuffer = await clonedRequest.arrayBuffer();\n                    requestInit.body = bodyBuffer;\n                }\n                const requestWithBody = new Request(targetUrl, requestInit);\n                return fetch(requestWithBody).then(decodeOversizedHeaders);\n            } else {\n                const requestNoBody = new Request(targetUrl, requestInit);\n                return fetch(requestNoBody).then((bodyParam1) => {\n                    if (bodyParam1.status === 404) {\n                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000)).then(\n                            decodeOversizedHeaders\n                        );\n                    }\n                    return decodeOversizedHeaders(bodyParam1);\n                });\n            }\n        })()\n    );\n});\n';
 
 // src/routes/home.mjs
 var serveHomePage = async (context, next) => {
@@ -4051,8 +4216,8 @@ function stripProxyCookies(cookieHeader) {
 function buildCookieVariants(cookie, domain, path = "/") {
   cookie = cookie.replace(/;?\s*Secure;?/gi, "");
   cookie = cookie.replace(/;?\s*HttpOnly;?/gi, "");
-  let baseCookie = cookie.replace(/;?\s*Domain\s*=[^;]*/ig, "");
-  baseCookie = baseCookie.replace(/;?\s*Path\s*=[^;]*/ig, "");
+  let baseCookie = cookie.replace(/;?\s*Domain\s*=[^;]*/gi, "");
+  baseCookie = baseCookie.replace(/;?\s*Path\s*=[^;]*/gi, "");
   baseCookie = baseCookie.replace(/; ;/g, ";").replace(/;;/g, ";").trim();
   baseCookie = baseCookie.replace(/^;|;$/g, "");
   let pathOnly = baseCookie + ("; Path=" + path);
@@ -4072,7 +4237,7 @@ function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
   let isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
   let hasExpires = /Expires\s*=/i.test(setCookie);
   let hasMaxAge = /Max-Age\s*=/i.test(setCookie);
-  let rewritten = setCookie.replace(/Domain\s*=\s*[^;]*?(;|$)/ig, "Domain=" + domain + ";");
+  let rewritten = setCookie.replace(/Domain\s*=\s*[^;]*?(;|$)/gi, "Domain=" + domain + ";");
   let pathMatch = setCookie.match(/Path\s*=\s*([^;]*)(;|$)/i);
   let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
   if (!cookiePath.startsWith("/")) {
@@ -4093,19 +4258,19 @@ function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
     }
   }
   if (/Path\s*=/i.test(rewritten)) {
-    rewritten = rewritten.replace(/Path\s*=\s*([^;]*)(;|$)/ig, "Path=" + newPath + ";");
+    rewritten = rewritten.replace(/Path\s*=\s*([^;]*)(;|$)/gi, "Path=" + newPath + ";");
   } else {
     rewritten += "; Path=" + newPath + ";";
   }
   if (!/Domain\s*=/i.test(rewritten)) {
     rewritten += "; Domain=" + domain + ";";
   }
-  rewritten = rewritten.replace(/Max-Age\s*=\s*[^;]*?(;|$)/ig, "");
+  rewritten = rewritten.replace(/Max-Age\s*=\s*[^;]*?(;|$)/gi, "");
   let expiresMatch = rewritten.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
   if (expiresMatch) {
     let expiresValue = expiresMatch[1];
     if (!isExpiredDate(expiresValue)) {
-      rewritten = rewritten.replace(/Expires\s*=\s*[^;]*?(;|$)/ig, "");
+      rewritten = rewritten.replace(/Expires\s*=\s*[^;]*?(;|$)/gi, "");
       rewritten += "; Max-Age=1800";
     }
   } else if (!hasExpires && !hasMaxAge) {
@@ -4184,10 +4349,7 @@ var normalizeProxyRequest = async (context, next) => {
   let tokenIndex = pathname.indexOf(config.token_prefix);
   if (tokenIndex !== -1) {
     pathname = pathname.substring(tokenIndex + config.token_prefix.length);
-    let {
-      protocol,
-      host
-    } = parseProtocolHost(pathname);
+    let { protocol, host } = parseProtocolHost(pathname);
     if (protocol === "http" || protocol === "https") {
       pathname = pathname.substring(pathname.indexOf(host) + host.length);
       let rewrittenUrl = "" + proxyPrefix + protocol + "/" + host + pathname + requestUrl.search;
@@ -4197,10 +4359,7 @@ var normalizeProxyRequest = async (context, next) => {
       return await next();
     }
   }
-  let {
-    protocol: cookieProtocol,
-    host: cookieHost
-  } = parseProtocolHost(pathname);
+  let { protocol: cookieProtocol, host: cookieHost } = parseProtocolHost(pathname);
   if (pathname === "") {
     let homeUrl = proxyPrefix;
     if (pathname) {
@@ -4445,23 +4604,31 @@ function rewriteJavaScript(source, pattern, replacement) {
   emitReplaced(length);
   return result;
 }
-var siteSpecificReplacements = [{
-  domain: "google.com",
-  replacements: [{
-    regex: /;\w+?\.integrity='sha.+?';/,
-    replacement: ";"
-  }]
-}];
-var identifierReplacements = [{
-  regex: /(?<![-\w])location(?![-\w])/,
-  replacement: "___location"
-}, {
-  regex: /\bnavigator.serviceWorker\b/,
-  replacement: "navigator.___serviceWorker"
-}, {
-  regex: /\bdocument.requestStorageAccessFor\b/,
-  replacement: "document.___requestStorageAccessFor"
-}];
+var siteSpecificReplacements = [
+  {
+    domain: "google.com",
+    replacements: [
+      {
+        regex: /;\w+?\.integrity='sha.+?';/,
+        replacement: ";"
+      }
+    ]
+  }
+];
+var identifierReplacements = [
+  {
+    regex: /(?<![-\w])location(?![-\w])/,
+    replacement: "___location"
+  },
+  {
+    regex: /\bnavigator.serviceWorker\b/,
+    replacement: "navigator.___serviceWorker"
+  },
+  {
+    regex: /\bdocument.requestStorageAccessFor\b/,
+    replacement: "document.___requestStorageAccessFor"
+  }
+];
 function rewriteSrcset(srcset, rewrite) {
   let isWhitespace = (char) => char === " " || char === "	" || char === "\n" || char === "\r" || char === "\f";
   let length = srcset.length;
@@ -4521,10 +4688,7 @@ function rewriteInlineScript({
     });
   }
   if (!skipIdentifierRewrite) {
-    identifierReplacements.forEach(({
-      regex,
-      replacement
-    }) => {
+    identifierReplacements.forEach(({ regex, replacement }) => {
       result = rewriteJavaScript(result, new RegExp(regex, "g"), replacement);
     });
     result = result.replace(/\bwindow\.location\.href\b/g, "window.___location.href");
@@ -4716,10 +4880,7 @@ var locationGuardSnippet = "if(typeof self!=='undefined'&&typeof self.___locatio
 function replaceHtmlCharset(htmlText, charset = "utf-8") {
   let result = htmlText.replace(
     /<meta\s+[^>]*charset\s*=\s*[\"']?([0-9a-zA-Z\-]+)[\"']?[^>]*>/gi,
-    (tag) => tag.replace(
-      /charset\s*=\s*[\"']?[0-9a-zA-Z\-]+[\"']?/i,
-      'charset="' + charset + '"'
-    )
+    (tag) => tag.replace(/charset\s*=\s*[\"']?[0-9a-zA-Z\-]+[\"']?/i, 'charset="' + charset + '"')
   );
   result = result.replace(
     /<meta\s+http-equiv=[\"']?Content-Type[\"']?\s+[^>]*content=[\"'][^\"']*charset=[^\"']*[\"'][^>]*>/gi,
@@ -4924,12 +5085,7 @@ function proxyUrlPrefixFor(config) {
   let base = config.proxy_url.endsWith("/") ? config.proxy_url.slice(0, -1) : config.proxy_url;
   return base + config.token_prefix;
 }
-async function buildProxyResponse({
-  proxyResponse,
-  newResHeaders,
-  req,
-  oversizedHeaders
-}, config, isLoginHostFn = isLoginHost, decompressFn = decompressBody, compressFn = compressBody) {
+async function buildProxyResponse({ proxyResponse, newResHeaders, req, oversizedHeaders }, config, isLoginHostFn = isLoginHost, decompressFn = decompressBody, compressFn = compressBody) {
   let activeConfig = config || getConfig();
   let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
   let proxyRealProtocol = req.proxy_real_protocol;
@@ -4984,7 +5140,14 @@ async function buildProxyResponse({
   }
 </script><script src="/siteproxy-response-injected.js?v=4"></script>`;
   let tokenPrefix = activeConfig.token_prefix;
-  rewriteRedirectLocation(proxyResponse, newResHeaders, proxyUrlPrefix, proxyRealProtocol, proxyRealHost, tokenPrefix);
+  rewriteRedirectLocation(
+    proxyResponse,
+    newResHeaders,
+    proxyUrlPrefix,
+    proxyRealProtocol,
+    proxyRealHost,
+    tokenPrefix
+  );
   let body = await rewriteResponseBody(
     proxyResponse,
     newResHeaders,
@@ -5010,10 +5173,7 @@ async function buildProxyResponse({
       let chunks = [];
       let totalLength = 0;
       while (true) {
-        let {
-          value: chunk,
-          done
-        } = await reader.read();
+        let { value: chunk, done } = await reader.read();
         if (done) {
           break;
         }
@@ -5106,9 +5266,7 @@ async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript,
       return body;
     }
     let metaCharsetText = new TextDecoder("iso-8859-1").decode(body);
-    let metaCharsetMatch = metaCharsetText.match(
-      /<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i
-    );
+    let metaCharsetMatch = metaCharsetText.match(/<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i);
     if (isHtml && metaCharsetMatch && metaCharsetMatch[1]) {
       charset = metaCharsetMatch[1].toLowerCase();
     } else {
@@ -5236,9 +5394,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   let buildProxyResponseFn = options.responseModification || buildProxyResponse;
   let fetchFn = options.fetch || fetch;
   let config = getConfigFn();
-  let {
-    req
-  } = context;
+  let { req } = context;
   let tokenPrefix = config.token_prefix;
   let proxyPrefix = config.proxy_url + tokenPrefix;
   let proxyHost = config.proxy_url.substring(config.proxy_url.indexOf("//") + 2);
@@ -5276,10 +5432,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     return next();
   }
   let pathAfterPrefix = requestUrl.pathname.substring(tokenPrefix.length);
-  let {
-    protocol: targetProtocol,
-    host: targetHost
-  } = parseProtocolHostFn(pathAfterPrefix);
+  let { protocol: targetProtocol, host: targetHost } = parseProtocolHostFn(pathAfterPrefix);
   let cookieValues2 = parseCookieHeader(req.raw.headers.cookie || "");
   if (!targetProtocol || !targetHost) {
     targetProtocol = cookieValues2.proxy_real_protocol;
@@ -5413,7 +5566,12 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             return;
           }
           oversizedHeaders[headerName3] = headerValue2;
-          console.log("Smuggling oversized response header via body:", headerName3, "size=", headerValue2.length);
+          console.log(
+            "Smuggling oversized response header via body:",
+            headerName3,
+            "size=",
+            headerValue2.length
+          );
           return;
         }
         resultHeaders.set(headerName3, headerValue2);
@@ -5495,7 +5653,14 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
       decompress: false
     });
   } catch (fetchError) {
-    console.error("Fetch error occurred:", fetchError.message, "Proxy URL:", targetUrl, "Method:", context.req.method);
+    console.error(
+      "Fetch error occurred:",
+      fetchError.message,
+      "Proxy URL:",
+      targetUrl,
+      "Method:",
+      context.req.method
+    );
     context.res = new Response("Proxy fetch error", {
       status: 502
     });
@@ -5546,12 +5711,15 @@ loadConfig((config) => {
   });
   if (isNodeEnvironment()) {
     Promise.resolve().then(() => (init_dist(), dist_exports)).then(({ serve: serve2 }) => {
-      serve2({
-        fetch: honoApp.fetch,
-        port: config.local_listen_port
-      }, (address) => {
-        console.log("Listening on http://localhost:" + address.port);
-      });
+      serve2(
+        {
+          fetch: honoApp.fetch,
+          port: config.local_listen_port
+        },
+        (address) => {
+          console.log("Listening on http://localhost:" + address.port);
+        }
+      );
     }).catch((error) => console.error("Failed to import @hono/node-server:", error));
   }
 });
