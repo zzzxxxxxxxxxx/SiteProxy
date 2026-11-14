@@ -165,7 +165,7 @@ npm start       # 等价于 node bundle.mjs
 
 Node 模式下 `proxy_url`、`token_prefix`、`local_listen_port` 都应显式配置。
 
-Node 模式在启动时读取 `config.json`，修改后重启进程即可，不需要重新构建。Worker 模式使用代码中的默认值，修改后需要重新构建和部署。
+Node 模式在启动时读取 `config.json`，修改后重启进程即可，不需要重新构建。Worker 模式从 `wrangler.toml` 的 `[vars]` 读取 `proxy_url` 和 `token_prefix`，通过 `fetch(request, env, ctx)` 的 `env` 参数传入；修改 vars 后重新部署即可，不需要重新构建。
 
 安全提示：
 
@@ -220,20 +220,18 @@ npm run build
 npm run deploy-cf-worker
 ```
 
-`wrangler.toml` 负责 Worker 名称、入口 `worker.js` 以及 `nodejs_compat` 等兼容性配置。
+`wrangler.toml` 负责 Worker 名称、入口 `worker.js`、`nodejs_compat` 兼容性配置以及 `[vars]`。
 
 > [!IMPORTANT]
-> 当前 `src/config.mjs` 的 Worker 分支在模块加载时写入代码内默认值（`http://localhost:5006`、`/user22334455/`），`wrangler.toml` 里的 `[vars]` 尚未通过 `fetch(request, env, ctx)` 的 `env` 传入应用。部署前请先修改 Worker 分支的默认值：
+> Worker 的 `proxy_url` 和 `token_prefix` 从 `wrangler.toml` 的 `[vars]` 读取，由 Worker 入口的 `applyWorkerEnv(env)` 应用到运行时配置，不需要再修改 `src/config.mjs` 的默认值。修改 vars 后重新执行 `npm run deploy-cf-worker`，再访问 `https://your-worker.example.workers.dev/your-password/`。
 
-```js
-appConfig = {
-    proxy_url: "https://your-worker.example.workers.dev",
-    token_prefix: "/your-password/",
-    local_listen_port: 5006
-};
+如果 `token_prefix` 需要作为密码保护，建议从明文 `[vars]` 中删除它，改用 secret：
+
+```bash
+npx wrangler secret put token_prefix
 ```
 
-修改后重新执行 `npm run build` 和 `npm run deploy-cf-worker`，再访问 `https://your-worker.example.workers.dev/your-password/`。
+代码同样通过 `env.token_prefix` 读取。`proxy_url` 不是敏感值，继续放在 `[vars]` 即可。
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
