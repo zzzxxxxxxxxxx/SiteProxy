@@ -131,7 +131,7 @@ https://proxy.example.com/mysecret/https/example.com/path
 
 - Node.js **22 或更高版本**
 - npm
-- 部署到 Cloudflare 时需要可用的 Cloudflare 账号（wrangler 已作为开发依赖安装）
+- 部署到 Cloudflare 时需要可用的 Cloudflare 账号
 
 ### 安装、构建与运行
 
@@ -165,7 +165,7 @@ npm start       # 等价于 node bundle.mjs
 
 Node 模式下 `proxy_url`、`token_prefix`、`local_listen_port` 都应显式配置。
 
-Node 模式在启动时读取 `config.json`，修改后重启进程即可，不需要重新构建。Worker 模式从 `wrangler.toml` 的 `[vars]` 读取 `proxy_url` 和 `token_prefix`，通过 `fetch(request, env, ctx)` 的 `env` 参数传入；修改 vars 后重新部署即可，不需要重新构建。
+Node 模式在启动时读取 `config.json`，修改后重启进程即可，不需要重新构建。Worker 模式从 Worker 的 Variables and Secrets 读取 `proxy_url` 和 `token_prefix`，通过 `fetch(request, env, ctx)` 的 `env` 参数传入；修改变量后重新部署即可，不需要重新构建。
 
 安全提示：
 
@@ -214,24 +214,29 @@ Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 
 ### Cloudflare Workers
 
-```bash
-npm run wrangler-login
-npm run build
-npm run deploy-cf-worker
-```
+有两种部署方式。
 
-`wrangler.toml` 负责 Worker 名称、入口 `worker.js`、`nodejs_compat` 兼容性配置以及 `[vars]`。
+#### 方式一：Dashboard 直接粘贴
 
-> [!IMPORTANT]
-> Worker 的 `proxy_url` 和 `token_prefix` 从 `wrangler.toml` 的 `[vars]` 读取，由 Worker 入口的 `applyWorkerEnv(env)` 应用到运行时配置，不需要再修改 `src/config.mjs` 的默认值。修改 vars 后重新执行 `npm run deploy-cf-worker`，再访问 `https://your-worker.example.workers.dev/your-password/`。
+1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
+2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
+3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
+   - `proxy_url`：Worker 的访问地址，例如 `https://siteproxy.your-subdomain.workers.dev`，结尾不要带 `/`
+   - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
+4. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
+5. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
 
-如果 `token_prefix` 需要作为密码保护，建议从明文 `[vars]` 中删除它，改用 secret：
+如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
 
-```bash
-npx wrangler secret put token_prefix
-```
+#### 方式二：连接 GitHub
 
-代码同样通过 `env.token_prefix` 读取。`proxy_url` 不是敏感值，继续放在 `[vars]` 即可。
+1. Fork 本仓库。
+2. 在 Dashboard 打开 **Workers & Pages**，新建 Worker，选择 **Connect to Git**，授权并选择 fork 后的仓库和分支。
+3. 构建命令填 `npm run build`；如果 Dashboard 不要求构建，则直接使用仓库里已提交的 [worker.js](worker.js)。
+4. 在 Worker 的 **Settings → Variables and Secrets** 添加 `proxy_url` 和 `token_prefix`，并在 **Settings → Runtime** 开启 `nodejs_compat`。
+5. 保存并部署。
+
+之后修改 `src/` 后，重新执行 `npm run build`，提交最新的 `bundle.mjs` 和 `worker.js`，再让 Cloudflare 重新部署即可。
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
@@ -245,8 +250,6 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 | `npm start` | 运行 Node 产物 |
 | `npm run format` | 用 Prettier 格式化 `src/`、`scripts/` 与两个浏览器端脚本 |
 | `npm run format:check` | 检查格式而不写入 |
-| `npm run wrangler-login` | 登录 Cloudflare |
-| `npm run deploy-cf-worker` | 部署到 Cloudflare Workers |
 
 ### 构建说明
 
