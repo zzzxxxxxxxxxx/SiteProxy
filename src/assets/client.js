@@ -885,11 +885,13 @@
                                     proxy_real_protocol,
                                     proxy_real_host
                                 );
-                                const headers = init
-                                    ? init.headers
-                                        ? new Headers(init.headers)
-                                        : new Headers()
-                                    : new Headers();
+                                const headers = new Headers();
+                                if (input instanceof Request) {
+                                    input.headers.forEach((value, key) => headers.append(key, value));
+                                }
+                                if (init && init.headers) {
+                                    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+                                }
                                 headers.set("siteproxy-target-protocol", proxy_real_protocol);
                                 headers.set("siteproxy-target-host", proxy_real_host);
                                 headers.set("siteproxy-real-referer", referer);

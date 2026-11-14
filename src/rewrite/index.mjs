@@ -473,7 +473,8 @@ function rewriteInlineScript({
                 (fullMatch, attrName, quoteChar, srcsetValue) =>
                     attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar
             );
-            let urlAttrPattern = /\b(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
+            let urlAttrPattern =
+                /(?<![\w-])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
             url = url.replace(urlAttrPattern, (fullMatch2, attrName2, quoteChar2, urlValue) => {
                 let rewrittenAttrUrl = rewriteUrl(urlValue);
                 if (rewrittenAttrUrl === urlValue) {

@@ -3370,11 +3370,13 @@ var client_default = `/*
                                     proxy_real_protocol,
                                     proxy_real_host
                                 );
-                                const headers = init
-                                    ? init.headers
-                                        ? new Headers(init.headers)
-                                        : new Headers()
-                                    : new Headers();
+                                const headers = new Headers();
+                                if (input instanceof Request) {
+                                    input.headers.forEach((value, key) => headers.append(key, value));
+                                }
+                                if (init && init.headers) {
+                                    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+                                }
                                 headers.set("siteproxy-target-protocol", proxy_real_protocol);
                                 headers.set("siteproxy-target-host", proxy_real_host);
                                 headers.set("siteproxy-real-referer", referer);
@@ -4882,7 +4884,7 @@ function rewriteInlineScript({
         srcsetPattern,
         (fullMatch, attrName, quoteChar, srcsetValue) => attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar
       );
-      let urlAttrPattern = /\b(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
+      let urlAttrPattern = /(?<![\w-])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
       url = url.replace(urlAttrPattern, (fullMatch2, attrName2, quoteChar2, urlValue) => {
         let rewrittenAttrUrl = rewriteUrl(urlValue);
         if (rewrittenAttrUrl === urlValue) {
