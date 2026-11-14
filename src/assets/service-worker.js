@@ -216,7 +216,8 @@ self.addEventListener("fetch", (event) => {
                 headers: headers,
                 mode: requestMode,
                 credentials: event.request.credentials,
-                redirect: event.request.redirect
+                redirect: event.request.redirect,
+                cache: event.request.cache
             };
             if (["POST", "PUT", "PATCH"].includes(event.request.method.toUpperCase())) {
                 const clonedRequest = event.request.clone();
