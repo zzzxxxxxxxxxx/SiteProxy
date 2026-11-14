@@ -7,9 +7,5 @@
     "keep_vars": true,
     "observability": {
         "enabled": false
-    },
-    "vars": {
-        "proxy_url": "https://proxy.example.com",
-        "token_prefix": "/your-password/"
     }
 }
