@@ -1,9 +1,12 @@
-/*
- * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).
- * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.
- * This is a reverse-engineered equivalent, not the original source.
- * See README.md in this directory for scope and limitations.
+/**
+ * Node HTTP adapter for the Hono application.
+ *
+ * Implements the @hono/node-server surface: converts IncomingMessage to a
+ * Fetch Request, writes a Fetch Response to ServerResponse, and exposes
+ * createAdaptorServer/serve. Node-only imports live here; the framework core
+ * does not depend on this module.
  */
+
 var defineProperty = Object.defineProperty;
 var lazyModuleInit = (fn, result) => () => {
   if (fn) {
@@ -115,6 +118,8 @@ var writeResponse;
 var getRequestListener;
 var createAdaptorServer;
 var serveNodeServer;
+// Lazily initialize the Node adapter so importing the module in a Worker does
+// not immediately touch Node-only globals.
 var initializeNodeServer = lazyModuleInit(() => {
   RequestError = class extends Error {
     constructor(message, options) {
@@ -230,10 +235,29 @@ var initializeNodeServer = lazyModuleInit(() => {
     },
     [getRequestCache]() {
       this[abortControllerKey] ||= new AbortController();
-      return this[requestCache] ||= buildRequest(this.method, this[urlKey], this.headers, this[incomingKey], this[abortControllerKey]);
+      return (this[requestCache] ||= buildRequest(
+        this.method,
+        this[urlKey],
+        this.headers,
+        this[incomingKey],
+        this[abortControllerKey]
+      ));
     }
   };
-  ["body", "bodyUsed", "cache", "credentials", "destination", "integrity", "mode", "redirect", "referrer", "referrerPolicy", "signal", "keepalive"].forEach(argA => {
+  [
+    "body",
+    "bodyUsed",
+    "cache",
+    "credentials",
+    "destination",
+    "integrity",
+    "mode",
+    "redirect",
+    "referrer",
+    "referrerPolicy",
+    "signal",
+    "keepalive"
+  ].forEach(argA => {
     Object.defineProperty(requestPrototype, argA, {
       get() {
         return this[getRequestCache]()[argA];
@@ -330,7 +354,12 @@ var initializeNodeServer = lazyModuleInit(() => {
       } else {
         this.#e = init;
       }
-      if (typeof body == "string" || typeof body?.getReader !== "undefined" || body instanceof Blob || body instanceof Uint8Array) {
+      if (
+        typeof body == "string" ||
+        typeof body?.getReader !== "undefined" ||
+        body instanceof Blob ||
+        body instanceof Uint8Array
+      ) {
         headers ||= init?.headers || {
           "content-type": "text/plain; charset=UTF-8"
         };
@@ -408,7 +437,11 @@ var initializeNodeServer = lazyModuleInit(() => {
     status: 400
   });
   handleFetchError = argA => new Response(null, {
-    status: argA instanceof Error && (argA.name === "TimeoutError" || argA.constructor.name === "TimeoutError") ? 504 : 500
+    status:
+      argA instanceof Error &&
+      (argA.name === "TimeoutError" || argA.constructor.name === "TimeoutError")
+        ? 504
+        : 500
   });
   handleResponseError = (err, outgoing) => {
     let error = err instanceof Error ? err : new Error("unknown error", {
@@ -528,6 +561,8 @@ var initializeNodeServer = lazyModuleInit(() => {
     }
     outgoing[outgoingEnded]?.();
   };
+  // Build the IncomingMessage -> Fetch Request handler. The returned function
+  // writes a Fetch Response back to the Node ServerResponse.
   getRequestListener = (fetchCallback, options = {}) => {
     const helpers = {
       HpuEY: function (argA, argB) {
@@ -630,6 +665,7 @@ var initializeNodeServer = lazyModuleInit(() => {
       }
     };
   };
+  // Create a Node HTTP/1.1 or HTTP/2 server around a Fetch handler.
   createAdaptorServer = options => {
     let fetch = options.fetch;
     let listener = getRequestListener(fetch, {
@@ -639,6 +675,7 @@ var initializeNodeServer = lazyModuleInit(() => {
     });
     return (options.createServer || httpCreateServer)(options.serverOptions || {}, listener);
   };
+  // Convenience wrapper used by the Node entry point.
   serveNodeServer = (options, callback) => {
     let server = createAdaptorServer(options);
     server.listen(options?.port ?? 3000, options.hostname, () => {

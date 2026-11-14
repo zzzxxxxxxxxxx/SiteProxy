@@ -1,11 +1,27 @@
+/**
+ * Upstream response processing.
+ *
+ * Decompresses/compresses bodies, applies content rewriting, moves oversized
+ * response headers into a service-worker envelope, and rewrites redirects.
+ */
+
 import { getConfig, isLoginHost, isNodeEnvironment } from "./config.mjs";
 import { rewriteInlineScript } from "./rewrite.mjs";
 
 var zlibModule;
 var locationGuardSnippet = "if(typeof self!=='undefined'&&typeof self.___location==='undefined'){try{self.___location=self.location}catch(e){}}\n";
 function replaceHtmlCharset(htmlText, charset = "utf-8") {
-  let result = htmlText.replace(/<meta\s+[^>]*charset\s*=\s*[\"']?([0-9a-zA-Z\-]+)[\"']?[^>]*>/gi, tag => tag.replace(/charset\s*=\s*[\"']?[0-9a-zA-Z\-]+[\"']?/i, "charset=\"" + charset + "\""));
-  result = result.replace(/<meta\s+http-equiv=[\"']?Content-Type[\"']?\s+[^>]*content=[\"'][^\"']*charset=[^\"']*[\"'][^>]*>/gi, "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=" + charset + "\">");
+  let result = htmlText.replace(
+    /<meta\s+[^>]*charset\s*=\s*[\"']?([0-9a-zA-Z\-]+)[\"']?[^>]*>/gi,
+    tag => tag.replace(
+      /charset\s*=\s*[\"']?[0-9a-zA-Z\-]+[\"']?/i,
+      "charset=\"" + charset + "\""
+    )
+  );
+  result = result.replace(
+    /<meta\s+http-equiv=[\"']?Content-Type[\"']?\s+[^>]*content=[\"'][^\"']*charset=[^\"']*[\"'][^>]*>/gi,
+    "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=" + charset + "\">"
+  );
   return result;
 }
 function replaceHeaderCharset(headers, charset) {
@@ -70,6 +86,8 @@ function rewriteLocation({
   return rewrittenLocation;
 }
 var isNodeRuntime = isNodeEnvironment;
+// Compression is intentionally split by runtime: Node uses zlib, Workers use
+// the Web Compression Streams API.
 async function decompressBody(buffer, encoding) {
   if (isNodeRuntime()) {
     return await decompressBodyNode(buffer, encoding);
@@ -180,6 +198,8 @@ async function decompressBodyWeb(body, encoding) {
   }
 }
 var SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);
+// Encode headers that exceed the platform limit into a body envelope. The
+// service worker removes the envelope before the page sees the response.
 function encodeOversizedHeadersBody(body, headers) {
   let headersJson = JSON.stringify(headers);
   let headersBytes = new TextEncoder().encode(headersJson);
@@ -197,9 +217,22 @@ function encodeOversizedHeadersBody(body, headers) {
   offset += lengthBytes.length;
   result.set(headersBytes, offset);
   offset += headersBytes.length;
-  result.set(new Uint8Array(body instanceof Uint8Array ? body.buffer : body, body instanceof Uint8Array ? body.byteOffset : 0, body.byteLength), offset);
+  let bodyView =
+    body instanceof Uint8Array
+      ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+      : new Uint8Array(body);
+  result.set(bodyView, offset);
   return result;
 }
+// Build the final response after upstream fetch: rewrite redirects and the body,
+// then optionally wrap oversized response headers.
+function proxyUrlPrefixFor(config) {
+  let base = config.proxy_url.endsWith("/")
+    ? config.proxy_url.slice(0, -1)
+    : config.proxy_url;
+  return base + config.token_prefix;
+}
+
 async function buildProxyResponse({
   proxyResponse: proxyResponse,
   newResHeaders: newResHeaders,
@@ -207,13 +240,22 @@ async function buildProxyResponse({
   oversizedHeaders: oversizedHeaders
 }, config, isLoginHostFn = isLoginHost, decompressFn = decompressBody, compressFn = compressBody) {
   let activeConfig = config || getConfig();
-  let proxyUrlPrefix = (activeConfig.proxy_url.endsWith("/") ? activeConfig.proxy_url.slice(0, -1) : activeConfig.proxy_url) + activeConfig.token_prefix;
+  let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
   let proxyRealProtocol = req.proxy_real_protocol;
   let proxyRealHost = req.proxy_real_host;
   let injectedScript = "<script>\n  if (!window.siteproxy_injected_flag) {\n    var proxy_url_prefix = '" + proxyUrlPrefix + "';\n    var proxy_real_protocol = '" + proxyRealProtocol + "';\n    var proxy_real_host = '" + proxyRealHost + "';\n    var config_proxy_url = '" + activeConfig.proxy_url + "';\n    var config_token_prefix = '" + activeConfig.token_prefix + "';\n    function proxyRewrite(url) {\n      if (typeof url !== \"string\") return url;\n      if (url.startsWith(proxy_url_prefix)) return url;\n      if (url.startsWith(\"http://\") || url.startsWith(\"https://\")) {\n        var protocol = url.split(\"://\")[0];\n        var rest = url.substring(protocol.length + 3);\n        return proxy_url_prefix + protocol + \"/\" + rest;\n      }\n      if (url.startsWith(\"//\")) {\n        return proxy_url_prefix + \"https/\" + url.substring(2);\n      }\n      if (url.startsWith(\"/\")) {\n        return proxy_url_prefix + proxy_real_protocol + \"/\" + proxy_real_host + url;\n      }\n      // relative path without leading slash\n      return proxy_url_prefix + proxy_real_protocol + \"/\" + proxy_real_host + \"/\" + url;\n    }\n    window.___location = (function() {\n      var target = window.location;\n      return {\n        get href() { return target.href; },\n        set href(v) { target.href = proxyRewrite(v); },\n        replace(v) { target.replace(proxyRewrite(v)); },\n        assign(v) { target.assign(proxyRewrite(v)); },\n        reload: target.reload.bind(target)\n      };\n    })();\n    var originalReplaceState = window.history.replaceState;\n    var originalPushState = window.history.pushState;\n    window.history.___replaceState = function(state, title, url) {\n      var rewritten = url !== undefined ? proxyRewrite(url) : url;\n      return originalReplaceState.call(this, state, title, rewritten);\n    };\n    window.history.___pushState = function(state, title, url) {\n      var rewritten = url !== undefined ? proxyRewrite(url) : url;\n      return originalPushState.call(this, state, title, rewritten);\n    };\n  } else {\n    proxy_url_prefix = '" + proxyUrlPrefix + "';\n    proxy_real_protocol = '" + proxyRealProtocol + "';\n    proxy_real_host = '" + proxyRealHost + "';\n    config_proxy_url = '" + activeConfig.proxy_url + "';\n    config_token_prefix = '" + activeConfig.token_prefix + "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=4\"></script>";
   let tokenPrefix = activeConfig.token_prefix;
   rewriteRedirectLocation(proxyResponse, newResHeaders, proxyUrlPrefix, proxyRealProtocol, proxyRealHost, tokenPrefix);
-  let body = await rewriteResponseBody(proxyResponse, newResHeaders, injectedScript, req, activeConfig, isLoginHostFn, decompressFn, compressFn);
+  let body = await rewriteResponseBody(
+    proxyResponse,
+    newResHeaders,
+    injectedScript,
+    req,
+    activeConfig,
+    isLoginHostFn,
+    decompressFn,
+    compressFn
+  );
   if (proxyResponse.status === 204 || [301, 302, 303, 304, 307, 308].includes(proxyResponse.status)) {
     body = undefined;
     newResHeaders.delete("content-length");
@@ -274,7 +316,15 @@ async function buildProxyResponse({
     headers: newResHeaders
   });
 }
-function rewriteRedirectLocation(response, headers, proxyUrlPrefix, proxyRealProtocol, proxyRealHost, tokenPrefix = "") {
+// Rewrite a redirect Location so the browser stays inside the proxy prefix.
+function rewriteRedirectLocation(
+  response,
+  headers,
+  proxyUrlPrefix,
+  proxyRealProtocol,
+  proxyRealHost,
+  tokenPrefix = ""
+) {
   if ([301, 302, 303, 307, 308].includes(response.status)) {
     let location = response.headers.get("location");
     if (location) {
@@ -289,9 +339,20 @@ function rewriteRedirectLocation(response, headers, proxyUrlPrefix, proxyRealPro
     }
   }
 }
-async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript, req, config, isLoginHostFn, decompressFn, compressFn) {
+// Decode, rewrite, and re-encode an upstream body. Only HTML/JS/CSS below 500
+// status is buffered and modified; other responses are streamed through.
+async function rewriteResponseBody(
+  proxyResponse,
+  newResHeaders,
+  injectedScript,
+  req,
+  config,
+  isLoginHostFn,
+  decompressFn,
+  compressFn
+) {
   let activeConfig = config || getConfig();
-  let proxyUrlPrefix = (activeConfig.proxy_url.endsWith("/") ? activeConfig.proxy_url.slice(0, -1) : activeConfig.proxy_url) + activeConfig.token_prefix;
+  let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
   let proxyRealProtocol = req.proxy_real_protocol;
   let proxyRealHost = req.proxy_real_host;
   let tokenPathPrefix = activeConfig.token_prefix;
@@ -324,7 +385,10 @@ async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript,
       body = undefined;
       return body;
     }
-    let metaCharsetMatch = new TextDecoder("iso-8859-1").decode(body).match(/<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i);
+    let metaCharsetText = new TextDecoder("iso-8859-1").decode(body);
+    let metaCharsetMatch = metaCharsetText.match(
+      /<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i
+    );
     if (isHtml && metaCharsetMatch && metaCharsetMatch[1]) {
       charset = metaCharsetMatch[1].toLowerCase();
     } else {

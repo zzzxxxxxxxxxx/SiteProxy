@@ -1,3 +1,10 @@
+/**
+ * Runtime configuration helpers.
+ *
+ * Reads config.json under Node, falls back to defaults in a Worker, and keeps
+ * the login-host/special-site compatibility lists in one place.
+ */
+
 import { createRequire } from "module";
 function isNodeEnvironment() {
   if (typeof globalThis.addEventListener !== "undefined") {
@@ -9,8 +16,14 @@ function isNodeEnvironment() {
     return true;
   }
 }
+// Cached config object; in Node it is loaded once from ./config.json.
 var appConfig;
 var isNode = isNodeEnvironment;
+
+/**
+ * Reject empty/root tokens and replace them with a deterministic default. This
+ * keeps the proxy from becoming an unauthenticated open proxy by accident.
+ */
 function normalizeConfig(config) {
   if (config.token_prefix === "/" || config.token_prefix === "//" || config.token_prefix === "") {
     config.token_prefix = "/default/";
@@ -18,6 +31,11 @@ function normalizeConfig(config) {
   }
   return config;
 }
+/**
+ * Load configuration once and invoke the callback with the normalized object.
+ * Node reads ./config.json; a Worker uses built-in defaults because it has no
+ * filesystem access.
+ */
 function loadConfig(onConfig) {
   if (!isNode()) {
     appConfig = {
@@ -50,6 +68,7 @@ function loadConfig(onConfig) {
     }
   }
 }
+/** Return the cached config, or a conservative default when not loaded yet. */
 function getConfig() {
   if (isNode()) {
     if (appConfig === undefined) {
@@ -60,7 +79,9 @@ function getConfig() {
       };
     } else {
       if (!("token_prefix" in appConfig)) {
-        appConfig.token_prefix = globalThis.token_prefix || (process.env.NODE_ENV !== "test" ? "/user22334455/" : undefined);
+        appConfig.token_prefix =
+          globalThis.token_prefix ||
+          (process.env.NODE_ENV !== "test" ? "/user22334455/" : undefined);
       }
       return appConfig;
     }
@@ -74,7 +95,10 @@ function getConfig() {
     return appConfig;
   }
 }
+// Hosts whose login pages need the special handling in response.mjs.
 var loginHosts = ["telegram.org"];
+
+/** Return true when the target host is configured as a login host. */
 function isLoginHost(url) {
   let matched = false;
   loginHosts.forEach(host => {
@@ -84,7 +108,14 @@ function isLoginHost(url) {
   });
   return matched;
 }
-var specialSitePatterns = ["telegram.org/service_worker.js", "elcomercio.pe", "exchangebank.com"];
+// Sites that need to bypass the normal proxy rewrite path.
+var specialSitePatterns = [
+  "telegram.org/service_worker.js",
+  "elcomercio.pe",
+  "exchangebank.com"
+];
+
+/** Return true when the URL matches a special-site compatibility pattern. */
 function isSpecialSite(url) {
   if (!url || typeof url != "string") {
     return false;

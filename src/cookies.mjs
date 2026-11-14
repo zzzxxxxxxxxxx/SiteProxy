@@ -1,5 +1,14 @@
+/**
+ * Cookie and request/response header helpers.
+ *
+ * Parses the proxy target cookies, strips internal cookies before forwarding,
+ * scopes upstream Set-Cookie values to the proxy path, and drops hop-by-hop or
+ * proxy-identifying request headers.
+ */
+
 import { isNodeEnvironment } from "./config.mjs";
 
+// Parse the first two path segments of `http/host/...`.
 function parseProtocolHost(path) {
   let pattern = /^([^:/?#]+)\/([^/?#]+)/;
   let match = path.match(pattern);
@@ -19,6 +28,7 @@ function isMalformedCookie(cookie) {
   let semicolonIndex = cookie.indexOf(";");
   return semicolonIndex !== -1 && cookie.substring(0, semicolonIndex).indexOf("=") === -1;
 }
+// Parse a Cookie header into a plain name -> value object.
 function parseCookieHeader(cookieHeader) {
   let cookies = {};
   if (cookieHeader) {
@@ -31,6 +41,7 @@ function parseCookieHeader(cookieHeader) {
   }
   return cookies;
 }
+// Remove internal proxy cookies before forwarding a request upstream.
 function stripProxyCookies(cookieHeader) {
   if (!cookieHeader) {
     return "";
@@ -53,6 +64,7 @@ function stripProxyCookies(cookieHeader) {
   }
   return kept.join("; ");
 }
+// Build deletion variants for the same cookie at different Domain/Path scopes.
 function buildCookieVariants(cookie, domain, path = "/") {
   cookie = cookie.replace(/;?\s*Secure;?/gi, "");
   cookie = cookie.replace(/;?\s*HttpOnly;?/gi, "");
@@ -71,6 +83,7 @@ function buildCookieVariants(cookie, domain, path = "/") {
 function isExpiredDate(date) {
   return new Date(date) < new Date();
 }
+// Scope an upstream Set-Cookie to the proxy domain and target path.
 function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
   let nameMatch = setCookie.match(/^([^=]+)=/);
   let cookieName = nameMatch ? nameMatch[1] : "";
@@ -90,7 +103,10 @@ function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
     newPath = proxyTokenPrefix;
   } else {
     let basePath = proxyTokenPrefix.endsWith("/") ? proxyTokenPrefix.slice(0, -1) : proxyTokenPrefix;
-    if (cookiePath.startsWith(basePath) && (cookiePath.length === basePath.length || cookiePath[basePath.length] === "/")) {
+    let isSameBasePath =
+      cookiePath.startsWith(basePath) &&
+      (cookiePath.length === basePath.length || cookiePath[basePath.length] === "/");
+    if (isSameBasePath) {
       newPath = cookiePath;
     } else {
       newPath = proxyTokenPrefix.slice(0, -1) + cookiePath;
@@ -137,7 +153,17 @@ function unproxyUrlString(url, config) {
   }
   return result;
 }
-var strippedHeaderNames = new Set(["cdn-loop", "forwarded", "via", "x-real-ip", "true-client-ip", "x-client-ip", "x-cluster-client-ip", "fastly-client-ip", "fly-client-ip"]);
+var strippedHeaderNames = new Set([
+  "cdn-loop",
+  "forwarded",
+  "via",
+  "x-real-ip",
+  "true-client-ip",
+  "x-client-ip",
+  "x-cluster-client-ip",
+  "fastly-client-ip",
+  "fly-client-ip"
+]);
 function stripProxyHeaders(headers) {
   if (!headers) {
     return;
@@ -145,7 +171,12 @@ function stripProxyHeaders(headers) {
   let namesToDelete = [];
   headers.forEach((_value, name) => {
     let lowerName = name.toLowerCase();
-    if (name.startsWith("siteproxy") || lowerName.startsWith("cf-") || lowerName.startsWith("x-forwarded") || strippedHeaderNames.has(lowerName)) {
+    let isProxyHeader =
+      name.startsWith("siteproxy") ||
+      lowerName.startsWith("cf-") ||
+      lowerName.startsWith("x-forwarded") ||
+      strippedHeaderNames.has(lowerName);
+    if (isProxyHeader) {
       namesToDelete.push(name);
     }
   });
@@ -155,4 +186,14 @@ function stripProxyHeaders(headers) {
 }
 
 
-export { parseProtocolHost, parseCookieHeader, stripProxyCookies, rewriteSetCookie, buildCookieVariants, stripProxyHeaders, isMalformedCookie, unproxyUrlString, isNodeRuntimeCompat };
+export {
+  parseProtocolHost,
+  parseCookieHeader,
+  stripProxyCookies,
+  rewriteSetCookie,
+  buildCookieVariants,
+  stripProxyHeaders,
+  isMalformedCookie,
+  unproxyUrlString,
+  isNodeRuntimeCompat
+};

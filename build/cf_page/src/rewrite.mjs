@@ -1,5 +1,15 @@
+/**
+ * HTML/JavaScript/CSS rewriting.
+ *
+ * Rewrites absolute and relative URLs to the proxy prefix, removes integrity
+ * attributes where content is modified, and handles srcset/style URLs. The
+ * functions here treat the upstream body as untrusted text.
+ */
+
 import { isLoginHost } from "./config.mjs";
 
+// Replace identifiers while preserving strings, comments, regex literals, and
+// template literals. This is a small tokenizer, not a full JS parser.
 function rewriteJavaScript(source, pattern, replacement) {
   let length = source.length;
   let index = 0;
@@ -7,7 +17,22 @@ function rewriteJavaScript(source, pattern, replacement) {
   let result = "";
   let previousToken = ";";
   let expressionChars = "(,;:!&|?=+-*~<>{}[]^%";
-  let keywordSet = new Set(["return", "throw", "typeof", "delete", "instanceof", "in", "of", "new", "void", "yield", "await", "case", "do", "else"]);
+  let keywordSet = new Set([
+    "return",
+    "throw",
+    "typeof",
+    "delete",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "void",
+    "yield",
+    "await",
+    "case",
+    "do",
+    "else"
+  ]);
   function emitReplaced(end) {
     if (copyIndex < end) {
       result += source.slice(copyIndex, end).replace(pattern, replacement);
@@ -181,6 +206,7 @@ function rewriteJavaScript(source, pattern, replacement) {
   emitReplaced(length);
   return result;
 }
+// Domain-specific compatibility replacements applied before generic rewriting.
 var siteSpecificReplacements = [{
   domain: "google.com",
   replacements: [{
@@ -188,6 +214,7 @@ var siteSpecificReplacements = [{
     replacement: ";"
   }]
 }];
+// Global identifier replacements used by the injected client bootstrap.
 var identifierReplacements = [{
   regex: /(?<![-\w])location(?![-\w])/,
   replacement: "___location"
@@ -198,6 +225,7 @@ var identifierReplacements = [{
   regex: /\bdocument.requestStorageAccessFor\b/,
   replacement: "document.___requestStorageAccessFor"
 }];
+// Rewrite each URL candidate in a srcset value while preserving descriptors.
 function rewriteSrcset(srcset, rewrite) {
   let isWhitespace = char => char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
   let length = srcset.length;
@@ -234,6 +262,8 @@ function rewriteSrcset(srcset, rewrite) {
   }
   return result;
 }
+// Rewrite URLs and identifiers in an HTML/JS/CSS body. The body is treated as
+// untrusted text; regexes are intentionally conservative.
 function rewriteInlineScript({
   body: body,
   proxy_real_host: proxyRealHost,
@@ -266,20 +296,39 @@ function rewriteInlineScript({
     result = result.replace(/\bwindow\.location\.href\b/g, "window.___location.href");
   }
   if (!skipUrlRewrite) {
-    result = result.replace(/<script[^>]*>/gi, scriptTag => scriptTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, ""));
-    result = result.replace(/<link[^>]*>/gi, linkTag => linkTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, ""));
+    result = result.replace(/<script[^>]*>/gi, scriptTag =>
+      scriptTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, "")
+    );
+    result = result.replace(/<link[^>]*>/gi, linkTag =>
+      linkTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, "")
+    );
   }
   if (!isLoginHost(proxyRealHost) && !skipUrlRewrite) {
     let rewriteUrlValue = url => {
-      let hasTokenPrefix = proxyUrlPrefix.endsWith(tokenPrefix) && tokenPrefix.length > 0 && proxyUrlPrefix.length > tokenPrefix.length ? proxyUrlPrefix.slice(0, -tokenPrefix.length) : "";
+      let hasTokenPrefix =
+        proxyUrlPrefix.endsWith(tokenPrefix) &&
+        tokenPrefix.length > 0 &&
+        proxyUrlPrefix.length > tokenPrefix.length
+          ? proxyUrlPrefix.slice(0, -tokenPrefix.length)
+          : "";
       url = url.replace(/(url)\s*\(\s*([^)'\"\s]+)\s*\)/g, (match, quote, matchedUrl) => {
         let entityPrefix = "";
         let entityMatch = matchedUrl.match(/^(&quot;|&#34;|&apos;|&#39;)/i);
-        if (entityMatch && matchedUrl.length > entityMatch[1].length * 2 && matchedUrl.slice(-entityMatch[1].length).toLowerCase() === entityMatch[1].toLowerCase()) {
+        let isWrappedEntity =
+          entityMatch &&
+          matchedUrl.length > entityMatch[1].length * 2 &&
+          matchedUrl.slice(-entityMatch[1].length).toLowerCase() === entityMatch[1].toLowerCase();
+        if (isWrappedEntity) {
           entityPrefix = entityMatch[1];
           matchedUrl = matchedUrl.slice(entityPrefix.length, matchedUrl.length - entityPrefix.length);
         }
-        if (matchedUrl.startsWith("data:") || matchedUrl.startsWith("#") || matchedUrl.startsWith(proxyUrlPrefix) || matchedUrl.startsWith(tokenPrefix) || hasTokenPrefix && matchedUrl.startsWith(hasTokenPrefix)) {
+        let isAlreadyProxied =
+          matchedUrl.startsWith("data:") ||
+          matchedUrl.startsWith("#") ||
+          matchedUrl.startsWith(proxyUrlPrefix) ||
+          matchedUrl.startsWith(tokenPrefix) ||
+          (hasTokenPrefix && matchedUrl.startsWith(hasTokenPrefix));
+        if (isAlreadyProxied) {
           return match;
         }
         let normalizedUrl = matchedUrl;
@@ -305,7 +354,11 @@ function rewriteInlineScript({
           depth++;
           cursor--;
         }
-        if (cursor >= 0 && source[cursor] === "/" && (source.substring(cursor + 1, startIndex).match(/\\/g) || []).length % 2 === 0) {
+        if (
+          cursor >= 0 &&
+          source[cursor] === "/" &&
+          (source.substring(cursor + 1, startIndex).match(/\\/g) || []).length % 2 === 0
+        ) {
           let nextIndex = startIndex + 1;
           let maxDepth = 100;
           while (nextIndex < source.length && nextIndex < startIndex + maxDepth && source[nextIndex] !== "/") {
@@ -350,7 +403,16 @@ function rewriteInlineScript({
       url = url.replace(quotedUrlPattern, (match, quote, matchedUrl, offset, rest, suffix, trailing) => {
         {
           let candidateUrl = matchedUrl || rest;
-          if (!candidateUrl || candidateUrl.startsWith(proxyUrlPrefix) || candidateUrl.startsWith(tokenPrefix) || hasTokenPrefix && candidateUrl.startsWith(hasTokenPrefix) || findClosingQuote(trailing, suffix) || findClosingParen(trailing, suffix)) {
+          if (!candidateUrl) {
+            return match;
+          }
+          let isAlreadyProxied =
+            candidateUrl.startsWith(proxyUrlPrefix) ||
+            candidateUrl.startsWith(tokenPrefix) ||
+            (hasTokenPrefix && candidateUrl.startsWith(hasTokenPrefix));
+          let isInsideScript =
+            findClosingQuote(trailing, suffix) || findClosingParen(trailing, suffix);
+          if (isAlreadyProxied || isInsideScript) {
             return match;
           }
           let rewrittenUrl = candidateUrl;
@@ -371,7 +433,14 @@ function rewriteInlineScript({
         }
       });
       let rewriteUrl = targetUrl => {
-        if (!targetUrl || targetUrl.startsWith(proxyUrlPrefix) || targetUrl.startsWith(tokenPrefix) || hasTokenPrefix && targetUrl.startsWith(hasTokenPrefix)) {
+        if (!targetUrl) {
+          return targetUrl;
+        }
+        let isAlreadyProxied =
+          targetUrl.startsWith(proxyUrlPrefix) ||
+          targetUrl.startsWith(tokenPrefix) ||
+          (hasTokenPrefix && targetUrl.startsWith(hasTokenPrefix));
+        if (isAlreadyProxied) {
           return targetUrl;
         }
         if (targetUrl.match(/^https?:\/\//i)) {
@@ -390,7 +459,11 @@ function rewriteInlineScript({
         }
       };
       let srcsetPattern = /\b(srcset|imagesrcset)\s*=\s*(["'])([^"']*)\2/gi;
-      url = url.replace(srcsetPattern, (fullMatch, attrName, quoteChar, srcsetValue) => attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar);
+      url = url.replace(
+        srcsetPattern,
+        (fullMatch, attrName, quoteChar, srcsetValue) =>
+          attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar
+      );
       let urlAttrPattern = /\b(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
       url = url.replace(urlAttrPattern, (fullMatch2, attrName2, quoteChar2, urlValue) => {
         let rewrittenAttrUrl = rewriteUrl(urlValue);

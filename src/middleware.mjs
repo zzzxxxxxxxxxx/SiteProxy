@@ -1,6 +1,27 @@
+/**
+ * Proxy request pipeline.
+ *
+ * Ordering is security-sensitive:
+ *   1. serve the token-scoped service worker or built-in homepage;
+ *   2. normalize token/referer/cookie into a target URL;
+ *   3. forward the request and rewrite the upstream response.
+ * The token in the URL path is the only authentication gate; do not move the
+ * service-worker route ahead of the token check.
+ */
+
 import { getConfig, isSpecialSite } from "./config.mjs";
 import { buildProxyResponse } from "./response.mjs";
-import { parseProtocolHost, parseCookieHeader, stripProxyCookies, rewriteSetCookie, buildCookieVariants, stripProxyHeaders, isMalformedCookie, unproxyUrlString, isNodeRuntimeCompat } from "./cookies.mjs";
+import {
+  parseProtocolHost,
+  parseCookieHeader,
+  stripProxyCookies,
+  rewriteSetCookie,
+  buildCookieVariants,
+  stripProxyHeaders,
+  isMalformedCookie,
+  unproxyUrlString,
+  isNodeRuntimeCompat
+} from "./cookies.mjs";
 import { homePageHtml, serviceWorkerSource } from "./embedded/index.mjs";
 
 var proxyRequestMiddleware = async (context, next, options = {}) => {
@@ -22,6 +43,8 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
   if (isSpecialSiteFn(req.extractedUrl)) {
     return next();
   }
+  // Resolve the upstream target. The token path is authoritative; Referer and
+  // proxy cookies are only compatibility fallbacks for older pages.
   let requestUrl = new URL(req.extractedUrl);
   if (!requestUrl.pathname.startsWith(tokenPrefix)) {
     let referer = context.req.header("referer");
@@ -74,6 +97,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
       return unproxiedPath;
     }
   };
+  // Forward CORS preflight directly; no body rewriting is needed.
   if (context.req.method === "OPTIONS") {
     let optionsUrl = targetOrigin + rewritePath(requestUrl.pathname) + requestUrl.search;
     let optionsHeaders = new Headers(context.req.raw.headers);
@@ -88,6 +112,8 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     return;
   }
   req.proxy_real_host = targetHost;
+  // Build the upstream request headers. Internal cookies and proxy-identifying
+  // headers are removed; cookies over the limit are expired client-side.
   let buildForwardHeaders = async (requestHeaders, protocolParam, hostParam) => {
     let activeConfig = getConfigFn();
     let proxyBase = activeConfig.proxy_url + activeConfig.token_prefix;
@@ -114,10 +140,20 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
       cookieHeader = strippedCookie;
     }
     if (cookieHeader) {
-      let cookieLength = isNodeRuntimeCompat() ? Buffer.byteLength(cookieHeader) : new TextEncoder().encode(cookieHeader).byteLength;
+      let cookieLength = isNodeRuntimeCompat()
+        ? Buffer.byteLength(cookieHeader)
+        : new TextEncoder().encode(cookieHeader).byteLength;
       console.log("cookieHeader length:" + cookieLength);
       if (cookieLength > 4000) {
-        let expireCookies = cookieHeader.split(";").map(part => part.trim().split("=", 2)).map(([cookieKey]) => cookieKey.startsWith("proxy_real_") ? null : cookieKey + "=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/").filter(Boolean);
+        let expireCookies = cookieHeader
+          .split(";")
+          .map(part => part.trim().split("=", 2))
+          .map(([cookieKey]) =>
+            cookieKey.startsWith("proxy_real_")
+              ? null
+              : cookieKey + "=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+          )
+          .filter(Boolean);
         let cookieLimit = Math.max(1, Math.floor(2));
         throw {
           type: "header_too_large",
@@ -145,6 +181,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
     return headerObject;
   };
+  // Filter upstream response headers and scope Set-Cookie to the proxy path.
   let processResponseHeaders = async (responseHeaders, oversizedHeaders) => {
     const helpers2 = {
       callA2: function (a2, b2) {
@@ -166,7 +203,15 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     let resultHeaders = new Headers();
     let setCookieValues = [];
     let maxHeaderLength = 4096;
-    let reportOnlyHeaders = new Set(["report-to", "nel", "reporting-endpoints", "cross-origin-embedder-policy-report-only", "cross-origin-opener-policy-report-only", "permissions-policy-report-only", "content-security-policy-report-only"]);
+    let reportOnlyHeaders = new Set([
+      "report-to",
+      "nel",
+      "reporting-endpoints",
+      "cross-origin-embedder-policy-report-only",
+      "cross-origin-opener-policy-report-only",
+      "permissions-policy-report-only",
+      "content-security-policy-report-only"
+    ]);
     let hasTransferEncoding = responseHeaders.has("transfer-encoding");
     responseHeaders.forEach((headerValue2, headerName3) => {
       let lowerName = headerName3.toLowerCase();
@@ -176,11 +221,21 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         }
         if (headerValue2 && headerValue2.length > maxHeaderLength) {
           if ((responseHeaders.get("content-type") || "").toLowerCase().includes("text/event-stream")) {
-            console.log("Dropping oversized response header (streaming response):", headerName3, "size=", headerValue2.length);
+            console.log(
+              "Dropping oversized response header (streaming response):",
+              headerName3,
+              "size=",
+              headerValue2.length
+            );
             return;
           }
           if (!oversizedHeaders) {
-            console.log("Dropping oversized response header (no service worker to unwrap it):", headerName3, "size=", headerValue2.length);
+            console.log(
+              "Dropping oversized response header (no service worker to unwrap it):",
+              headerName3,
+              "size=",
+              headerValue2.length
+            );
             return;
           }
           oversizedHeaders[headerName3] = headerValue2;
@@ -211,6 +266,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     });
     return resultHeaders;
   };
+  // The final upstream URL. Only http/https is allowed by the checks above.
   let targetUrl = targetOrigin + rewritePath(requestUrl.pathname) + requestUrl.search;
   let forwardHeaders;
   try {
@@ -272,6 +328,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     });
     return;
   }
+  // The service worker opts into the body-header envelope only when present.
   let oversizedHeaders2 = context.req.raw.headers.get("siteproxy-sw") === "1" ? {} : null;
   let newResHeaders = await processResponseHeaders(proxyResponse.headers, oversizedHeaders2);
   context.res = await buildProxyResponseFn({
@@ -281,6 +338,8 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     oversizedHeaders: oversizedHeaders2
   });
 };
+// Serve the homepage and the token-scoped service worker. Keep this before
+// normalizeProxyRequest so these paths are not treated as upstream URLs.
 var serveServiceWorker = async (context, next) => {
   let config = getConfig();
   let proxyPrefix = config.proxy_url + config.token_prefix;
@@ -290,9 +349,13 @@ var serveServiceWorker = async (context, next) => {
   }
   let tokenPrefix = config.token_prefix.endsWith("/") ? config.token_prefix : config.token_prefix + "/";
   let serviceWorkerPath = tokenPrefix + "siteproxy_service_worker.js";
+  // The homepage is served directly, so opening the token root is a 200
+  // instead of a redirect to an external site.
   let homePath = tokenPrefix;
   let homePathNoSlash = tokenPrefix.endsWith("/") ? tokenPrefix.slice(0, -1) : tokenPrefix;
-  if ((requestUrl.pathname === homePath || requestUrl.pathname === homePathNoSlash) && (context.req.method === "GET" || context.req.method === "HEAD")) {
+  let isHomeRequest = requestUrl.pathname === homePath || requestUrl.pathname === homePathNoSlash;
+  let isReadMethod = context.req.method === "GET" || context.req.method === "HEAD";
+  if (isHomeRequest && isReadMethod) {
     return context.html(homePageHtml);
   }
   if (requestUrl.pathname === serviceWorkerPath) {
@@ -302,7 +365,15 @@ var serveServiceWorker = async (context, next) => {
     if (!proxyRealHost) {
       return next();
     }
-    let scriptBody = "\n      const proxy_url_prefix = '" + proxyPrefix + "';\n      const proxy_real_protocol = '" + proxyRealProtocol + "';\n      const proxy_real_host = '" + proxyRealHost + "';\n      const config_proxy_url = '" + config.proxy_url + "';\n      const config_token_prefix = '" + config.token_prefix + "';\n    " + serviceWorkerSource;
+    // The service worker needs the deployment prefix and target in its
+    // generated prelude. This route is token-gated by its path above.
+    const scriptPrelude =
+      "\n      const proxy_url_prefix = '" + proxyPrefix + "';\n" +
+      "      const proxy_real_protocol = '" + proxyRealProtocol + "';\n" +
+      "      const proxy_real_host = '" + proxyRealHost + "';\n" +
+      "      const config_proxy_url = '" + config.proxy_url + "';\n" +
+      "      const config_token_prefix = '" + config.token_prefix + "';\n    ";
+    let scriptBody = scriptPrelude + serviceWorkerSource;
     return context.text(scriptBody, 200, {
       "Content-Type": "application/javascript",
       "Cache-Control": "no-cache, no-store, must-revalidate"
@@ -318,6 +389,7 @@ var parseCookieStringSimple = cookieString => {
   });
   return cookies;
 };
+// Normalize token/referer/cookie-derived paths into a proxied target URL.
 var normalizeProxyRequest = async (context, next) => {
   let config = getConfig();
   let proxyPrefix = config.proxy_url + config.token_prefix;

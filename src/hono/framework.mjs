@@ -1,3 +1,12 @@
+/**
+ * Minimal Hono-compatible framework core.
+ *
+ * Contains the request/response wrappers, Context, HonoBase, and the regex/trie
+ * routers. This module has no SiteProxy-specific dependencies so it can be read
+ * or replaced independently from the proxy pipeline.
+ */
+
+// Compose middleware into a single handler with error/not-found hooks.
 var compose = (middleware, onError, onNotFound) => (context, next) => {
   let index = -1;
   return dispatch(0);
@@ -36,6 +45,7 @@ var compose = (middleware, onError, onNotFound) => (context, next) => {
     return context;
   }
 };
+// Request body parsing helpers.
 var matchedRoutesKey = Symbol();
 var parseBody = async (request, options = Object.create(null)) => {
   let {
@@ -178,6 +188,7 @@ var tryDecode = (str, decoder) => {
   }
 };
 var tryDecodeURI = str => tryDecode(str, decodeURI);
+// Path/query helpers shared by the routers and HonoBase.
 var getPath = request => {
   let url = request.url;
   let pathStart = url.indexOf("/", url.indexOf(":") + 4);
@@ -202,6 +213,7 @@ var getPathNoStrict = request => {
     return path;
   }
 };
+// Join base paths without producing duplicate slashes.
 var mergePath = (basePath, subPath, ...restPaths) => {
   if (restPaths.length) {
     subPath = mergePath(subPath, ...restPaths);
@@ -236,6 +248,7 @@ var checkOptionalParameter = path => {
   return patterns.filter((pattern, index, allPatterns) => allPatterns.indexOf(pattern) === index);
 };
 var decodeQueryComponent = value => /[%+]/.test(value) ? (value.indexOf("+") !== -1 && (value = value.replace(/\+/g, " ")), value.indexOf("%") !== -1 ? tryDecode(value, decodeURIComponent_) : value) : value;
+// Decode query parameters lazily; the + sign is treated as a space.
 var getQueryParamInternal = (url, key, all) => {
   let needsDecode;
   if (!all && key && !/[%+]/.test(key)) {
@@ -304,6 +317,7 @@ var getQueryParam = getQueryParamInternal;
 var getQueryParams = (url, key) => getQueryParamInternal(url, key, true);
 var decodeURIComponent_ = decodeURIComponent;
 var tryDecodeURIComponent = str => tryDecode(str, decodeURIComponent_);
+// Thin wrapper around a Fetch Request, with cached body/query/header views.
 var HonoRequest = class {
   raw;
   #x;
@@ -468,6 +482,8 @@ var contentTypeHeaders = (contentType, headers) => ({
   "Content-Type": contentType,
   ...headers
 });
+// Per-request Context passed to middleware and handlers. It owns the response
+// state and the not-found/error hooks.
 var Context = class {
   #x;
   #e;
@@ -639,6 +655,7 @@ var errorHandler = (err, context) => {
   console.error(err);
   return context.text("Internal Server Error", 500);
 };
+// Base application: route registration, matching, and middleware composition.
 var HonoBase = class {
   get;
   post;
@@ -855,6 +872,7 @@ var HonoBase = class {
   };
 };
 var EMPTY_MATCH_PARAMS = [];
+// RegExpRouter: match one method/path pair against the compiled table.
 function matchRoute(method, path) {
   let matchers = this.buildAllMatchers();
   let match = (requestMethod, requestPath) => {
@@ -1032,6 +1050,7 @@ function getMatcher(path) {
 function clearMatcherCache() {
   matcherCache = Object.create(null);
 }
+// Build method/path matcher tables for RegExpRouter.
 function buildAllMatchers(routes) {
   let trie = new RegExpTrie();
   let handlerMaps = [];
@@ -1092,6 +1111,7 @@ function findMatcher(matchers, path) {
     }
   }
 }
+// Compile route patterns into one regular expression per HTTP method.
 var RegExpRouter = class {
   name = "RegExpRouter";
   #x;
@@ -1187,6 +1207,7 @@ var RegExpRouter = class {
     }
   }
 };
+// Select the best available router and rebuild when routes change.
 var SmartRouter = class {
   name = "SmartRouter";
   #x = [];
@@ -1241,6 +1262,7 @@ var SmartRouter = class {
   }
 };
 var EMPTY_TRIE_PARAMS = Object.create(null);
+// TrieRouter node. Each node stores handlers by method and a param name.
 var TrieNode = class {
   #x;
   #e;
@@ -1393,6 +1415,7 @@ var TrieNode = class {
     }) => [argA, argB])];
   }
 };
+// Trie-based router used as a fallback/alternative to RegExpRouter.
 var TrieRouter = class {
   name = "TrieRouter";
   #x;
@@ -1413,6 +1436,7 @@ var TrieRouter = class {
     return this.#x.search(method, path);
   }
 };
+// Public Hono class: HonoBase with the default SmartRouter wiring.
 var Hono = class extends HonoBase {
   constructor(argA = {}) {
     super(argA);
