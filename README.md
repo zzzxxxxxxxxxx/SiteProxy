@@ -23,6 +23,70 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **内置首页**：访问 `{proxy_url}{token_prefix}` 可以打开带明暗主题和常用站点链接的静态导航页。
 - **兼容规则**：内置针对 Telegram Web 登录页及个别站点的特殊处理。
 
+## 部署
+
+### Cloudflare Workers
+
+有两种部署方式。
+
+#### 方式一：Dashboard 直接粘贴
+
+1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
+2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
+3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
+   - `proxy_url`：Worker 的访问地址，例如 `https://siteproxy.your-subdomain.workers.dev`，结尾不要带 `/`
+   - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
+4. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
+5. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
+
+如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
+
+#### 方式二：连接 GitHub
+
+1. Fork 本仓库。
+2. 在 Dashboard 打开 **Workers & Pages**，新建 Worker，选择 **Connect to Git**，授权并选择 fork 后的仓库和分支。
+3. 在 Worker 的 **Settings → Variables and Secrets** 修改 `proxy_url` 和 `token_prefix`。
+4. 保存并部署。
+
+仓库已包含 `worker.js`，可以直接部署；修改 `src/` 后再重新生成并提交产物即可。
+
+Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
+
+### Node.js / VPS
+
+1. 安装 Node.js 22+，克隆仓库并安装依赖。
+2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
+3. 启动服务：
+
+```bash
+node bundle.mjs
+# 或使用进程管理器
+npm install -g pm2
+pm2 start bundle.mjs --name siteproxy
+pm2 save
+```
+
+4. 使用 Nginx 终止 TLS 并反向代理到本地端口：
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name proxy.example.com;
+
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:5006;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+5. 访问 `https://proxy.example.com/your-password/`。
+
+Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
+
 ## 工作原理
 
 ```
@@ -124,70 +188,6 @@ https://proxy.example.com/mysecret/https/example.com/path
 ```
 
 `bundle.mjs` 和 `worker.js` 已随仓库提交，普通部署直接使用即可；修改 `src/` 后再重新生成，不要手工编辑产物。
-
-## 部署
-
-### Node.js / VPS
-
-1. 安装 Node.js 22+，克隆仓库并安装依赖。
-2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
-3. 启动服务：
-
-```bash
-node bundle.mjs
-# 或使用进程管理器
-npm install -g pm2
-pm2 start bundle.mjs --name siteproxy
-pm2 save
-```
-
-4. 使用 Nginx 终止 TLS 并反向代理到本地端口：
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name proxy.example.com;
-
-    # ssl_certificate / ssl_certificate_key ...
-
-    location / {
-        proxy_pass http://127.0.0.1:5006;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-    }
-}
-```
-
-5. 访问 `https://proxy.example.com/your-password/`。
-
-Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
-
-### Cloudflare Workers
-
-有两种部署方式。
-
-#### 方式一：Dashboard 直接粘贴
-
-1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
-2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
-3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
-   - `proxy_url`：Worker 的访问地址，例如 `https://siteproxy.your-subdomain.workers.dev`，结尾不要带 `/`
-   - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
-4. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
-5. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
-
-如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
-
-#### 方式二：连接 GitHub
-
-1. Fork 本仓库。
-2. 在 Dashboard 打开 **Workers & Pages**，新建 Worker，选择 **Connect to Git**，授权并选择 fork 后的仓库和分支。
-3. 在 Worker 的 **Settings → Variables and Secrets** 修改 `proxy_url` 和 `token_prefix`。
-4. 保存并部署。
-
-仓库已包含 `worker.js`，可以直接部署；修改 `src/` 后再重新生成并提交产物即可。
-
-Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
 ## 开发
 
