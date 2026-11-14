@@ -28,8 +28,6 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 <details>
 <summary><code><strong>「 Cloudflare Workers 部署 」</strong></code></summary>
 
-有两种部署方式。
-
 **方式一：Dashboard 直接粘贴**
 
 1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
