@@ -18,11 +18,11 @@ const textAssetPlugin = {
     name: "text-assets",
     setup(build) {
         build.onResolve({ filter: /^\.\.\/assets\/.*\.(js|html)$/ }, (args) => ({
-            path: path.resolve(args.resolveDir, args.path),
+            path: path.relative(process.cwd(), path.resolve(args.resolveDir, args.path)).split(path.sep).join("/"),
             namespace: "text-asset"
         }));
         build.onLoad({ filter: /.*/, namespace: "text-asset" }, (args) => ({
-            contents: fs.readFileSync(args.path, "utf8"),
+            contents: fs.readFileSync(path.resolve(process.cwd(), args.path), "utf8"),
             loader: "text"
         }));
     }
