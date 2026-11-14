@@ -123,7 +123,7 @@ https://proxy.example.com/mysecret/https/example.com/path
 └── package.json
 ```
 
-`bundle.mjs` 和 `worker.js` 是生成文件，已提交到仓库；修改 `src/` 后需要重新构建，不要手工编辑它们。
+`bundle.mjs` 和 `worker.js` 已随仓库提交，普通部署直接使用即可；修改 `src/` 后再重新生成，不要手工编辑产物。
 
 ## 部署
 
@@ -131,8 +131,7 @@ https://proxy.example.com/mysecret/https/example.com/path
 
 1. 安装 Node.js 22+，克隆仓库并安装依赖。
 2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
-3. 执行 `npm run build`。
-4. 启动服务：
+3. 启动服务：
 
 ```bash
 node bundle.mjs
@@ -142,7 +141,7 @@ pm2 start bundle.mjs --name siteproxy
 pm2 save
 ```
 
-5. 使用 Nginx 终止 TLS 并反向代理到本地端口：
+4. 使用 Nginx 终止 TLS 并反向代理到本地端口：
 
 ```nginx
 server {
@@ -159,7 +158,7 @@ server {
 }
 ```
 
-6. 访问 `https://proxy.example.com/your-password/`。
+5. 访问 `https://proxy.example.com/your-password/`。
 
 Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 
@@ -186,7 +185,7 @@ Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 3. 在 Worker 的 **Settings → Variables and Secrets** 修改 `proxy_url` 和 `token_prefix`。
 4. 保存并部署。
 
-之后修改 `src/` 后，重新执行 `npm run build`，提交最新的 `bundle.mjs` 和 `worker.js`，再让 Cloudflare 重新部署即可。
+仓库已包含 `worker.js`，可以直接部署；修改 `src/` 后再重新生成并提交产物即可。
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
