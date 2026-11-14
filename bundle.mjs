@@ -5272,6 +5272,14 @@ function rewriteRedirectLocation(response, headers, proxyUrlPrefix, proxyRealPro
     }
   }
 }
+function isGithubHomeRequest(req) {
+  try {
+    const path = new URL(req.url).pathname;
+    return path.endsWith("/https/github.com/") || path.endsWith("/https/github.com");
+  } catch (error) {
+    return false;
+  }
+}
 async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript, req, config, isLoginHostFn, decompressFn, compressFn) {
   let activeConfig = config || getConfig();
   let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
@@ -5372,7 +5380,7 @@ async function rewriteResponseBody(proxyResponse, newResHeaders, injectedScript,
         proxy_real_protocol: proxyRealProtocol,
         proxy_url_prefix: proxyUrlPrefix,
         token_prefix: activeConfig.token_prefix,
-        skipUrlRewrite: isJavaScript,
+        skipUrlRewrite: isJavaScript || isHtml && proxyRealHost === "github.com" && isGithubHomeRequest(req),
         skipIdentifierRewrite: isCss
       });
       if (isJavaScript) {
