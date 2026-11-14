@@ -157,7 +157,7 @@ Hono 应用（Node / Cloudflare Worker）
 ├── scripts/
 │   └── build.mjs              # esbuild 打包脚本
 ├── config.json                # Node 运行配置
-├── wrangler.toml              # Cloudflare Workers 配置
+├── wrangler.jsonc              # Cloudflare Workers 配置
 ├── bundle.mjs                 # 构建产物：Node 入口
 ├── worker.js                  # 构建产物：Workers 入口
 └── package.json
