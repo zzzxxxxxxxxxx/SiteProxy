@@ -2409,6 +2409,40 @@ var homepage_default = `<!DOCTYPE html>
     <script>
         const searchBox = document.querySelector('.search-box');
         const themeToggle = document.querySelector('.theme-toggle');
+
+        function getProxyRoot() {
+            const path = window.location.pathname;
+            return path.endsWith('/') ? path : path + '/';
+        }
+
+        function toProxyUrl(input) {
+            const text = String(input).trim();
+            if (!text) {
+                return input;
+            }
+
+            const root = getProxyRoot();
+            if (text.startsWith(root)) {
+                return text;
+            }
+
+            try {
+                const target = new URL(/^https?:\\/\\//i.test(text) ? text : 'https://' + text);
+                if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+                    return input;
+                }
+                return root + target.protocol.slice(0, -1) + '/' + target.host + target.pathname + target.search + target.hash;
+            } catch (error) {
+                return input;
+            }
+        }
+
+        document.querySelectorAll('.website').forEach((link) => {
+            const href = link.getAttribute('href');
+            if (href) {
+                link.setAttribute('href', toProxyUrl(href));
+            }
+        });
         window.addEventListener('load', () => {
             const theme = localStorage.getItem('theme');
             if (theme === 'dark-mode') {
@@ -2441,7 +2475,7 @@ var homepage_default = `<!DOCTYPE html>
             if (!inputText.startsWith('http://') && !inputText.startsWith('https://')) {
                 inputText = 'https://' + inputText;
             }
-            window.open(inputText, '_blank');
+            window.open(toProxyUrl(inputText), '_blank');
         }
     </script>
 </body>
