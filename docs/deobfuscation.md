@@ -26,14 +26,13 @@
 | `src/proxy/cookies.mjs` | 199 | Cookie/Header 工具 |
 | `src/rewrite/index.mjs` | 503 | HTML/JS/CSS URL 重写 |
 | `src/embedded/index.mjs` | 12 | 以文本方式导入主页/client/SW |
-| `src/assets/*.txt` | 生成 | 构建时从源文件复制的文本资源 |
-| `deobfuscated/client.js` | 1530 | 客户端源码 |
-| `deobfuscated/service-worker.js` | 227 | Service Worker 源码 |
-| `deobfuscated/server.mjs` | 1 | 兼容入口，re-export `../bundle.mjs` |
+| `src/assets/client.js` | 约 1500 | 客户端源码 |
+| `src/assets/service-worker.js` | 约 227 | Service Worker 源码 |
+| `src/assets/homepage.html` | 约 300 | 内置主页源码 |
 
 Hono 和 `@hono/node-server` 已改为 npm 依赖，不再内联框架代码。`npm run build` 使用 esbuild 把 `src/` 和文本资源打包成 `bundle.mjs`、`build/worker.js`、`build/cf_page/_worker.js`；这些输出是生成物，不要手改。
 
-`src/assets/*.txt` 是构建时从 `deobfuscated/client.js`、`deobfuscated/service-worker.js` 和 `index_www.netptop.com.html` 复制的文本资源，不要直接编辑副本。
+`src/assets` 是源码目录。构建时 esbuild 把 client、Service Worker 和 homepage 按文本导入，不再保留单独的生成副本。
 
 第 31 轮把原来的单文件拆成 `routes/`、`proxy/`、`rewrite/`，并移除了内联 Hono；早期轮次里提到的 Hono 内核命名现在是历史记录。
 
@@ -141,7 +140,7 @@ Hono 和 `@hono/node-server` 已改为 npm 依赖，不再内联框架代码。`
 ## 内置主页
 
 - `/{token}/` 和 `/{token}` 现在直接返回内置主页，HTTP 200，不再 302 到 `www.netptop.com`。
-- 主页 HTML 从 `index_www.netptop.com.html` 嵌入 `server.mjs`，CSS、SVG 和脚本都内联；没有外部 `<script src>`、`<link rel=stylesheet>` 或 `<img src>` 资源。页面里的外站链接只是用户导航，不是加载依赖。
+- 主页 HTML 从 `src/assets/homepage.html` 嵌入构建产物，CSS、SVG 和脚本都内联；没有外部 `<script src>`、`<link rel=stylesheet>` 或 `<img src>` 资源。页面里的外站链接只是用户导航，不是加载依赖。
 - 删除了 `getDefaultHomeUrl` 及 `https/www.netptop.com` 回退；旧的默认主页跳转现在指向 `/{token}/`。
 
 验证结果：`GET /user22334455/` 返回 200、`text/html; charset=UTF-8`、15970 字节；`GET /user22334455` 和 `HEAD` 同样返回 200；普通代理 GET 仍为 200，错误 token 仍为 404。
@@ -161,7 +160,7 @@ Hono 和 `@hono/node-server` 已改为 npm 依赖，不再内联框架代码。`
 ```bash
 npm install
 npm run build
-node deobfuscated/server.mjs
+node bundle.mjs
 ```
 
 `npm run build` 从 `src/` 生成 `bundle.mjs`、`build/worker.js` 和 `build/cf_page/_worker.js`。启动后使用仓库里的 `config.json`（`/user22334455/`）测试：

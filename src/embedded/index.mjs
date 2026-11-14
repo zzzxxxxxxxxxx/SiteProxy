@@ -1,12 +1,11 @@
 /**
  * Build-time text assets.
  *
- * esbuild loads these .txt files with the "text" loader. Keeping the client,
- * service worker, and homepage as real files makes them reviewable without
- * embedding 70KB single-line strings in JavaScript modules.
+ * esbuild loads these files through the text-asset plugin, so they stay
+ * reviewable as ordinary source files while the build embeds their contents.
  */
-import homePageHtml from "../assets/homepage.html.txt";
-import clientScriptSource from "../assets/client.js.txt";
-import serviceWorkerSource from "../assets/service-worker.js.txt";
+import homePageHtml from "../assets/homepage.html";
+import clientScriptSource from "../assets/client.js";
+import serviceWorkerSource from "../assets/service-worker.js";
 
 export { homePageHtml, clientScriptSource, serviceWorkerSource };

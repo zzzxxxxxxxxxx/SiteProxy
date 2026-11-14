@@ -8,23 +8,31 @@
  * "text" loader, so the source tree keeps them as ordinary files.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { build } from "esbuild";
 
-// Keep the text assets in sync with their source files before bundling.
-const assets = [
-    ["deobfuscated/client.js", "src/assets/client.js.txt"],
-    ["deobfuscated/service-worker.js", "src/assets/service-worker.js.txt"],
-    ["index_www.netptop.com.html", "src/assets/homepage.html.txt"]
-];
-for (const [from, to] of assets) {
-    fs.copyFileSync(from, to);
-}
+// Load files under src/assets as text instead of parsing them as modules. This
+// keeps the client, service worker, and homepage ordinary source files while
+// still embedding their contents in the Worker bundle.
+const textAssetPlugin = {
+    name: "text-assets",
+    setup(build) {
+        build.onResolve({ filter: /^\.\.\/assets\/.*\.(js|html)$/ }, (args) => ({
+            path: path.resolve(args.resolveDir, args.path),
+            namespace: "text-asset"
+        }));
+        build.onLoad({ filter: /.*/, namespace: "text-asset" }, (args) => ({
+            contents: fs.readFileSync(args.path, "utf8"),
+            loader: "text"
+        }));
+    }
+};
 
 const common = {
     bundle: true,
     format: "esm",
     target: "es2022",
-    loader: { ".txt": "text" },
+    plugins: [textAssetPlugin],
     legalComments: "none",
     logLevel: "info"
 };
