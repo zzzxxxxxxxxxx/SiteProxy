@@ -107,24 +107,6 @@ Hono 应用（Node / Cloudflare Worker）
 目标网站
 ```
 
-### URL 规则
-
-代理后的 URL 形如：
-
-```text
-{proxy_url}{token_prefix}{protocol}/{host}/{path}
-```
-
-例如：
-
-| 用途 | 示例 |
-| --- | --- |
-| 代理首页 | `https://proxy.example.com/your-password/` |
-| 访问 example.com | `https://proxy.example.com/your-password/https/example.com/` |
-| 访问带端口的本地服务 | `https://proxy.example.com/your-password/http/localhost:5007/hello` |
-
-只有 `http` 和 `https` 两种协议会被转发。目标页面内部的相对链接、绝对链接和重定向都会由服务端或浏览器端脚本继续改写，因此进入目标站点后一般不需要手动拼接 URL。
-
 ### 使用方式
 
 在浏览器地址栏直接打开按上面的格式拼好的 URL 即可，例如把 `https://example.com/path` 改成：
