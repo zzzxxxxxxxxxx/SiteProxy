@@ -231,6 +231,7 @@ Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 #### 方式二：连接 GitHub
 
 1. Fork 本仓库。
+   （可选）并将其设为私有。
 2. 在 Dashboard 打开 **Workers & Pages**，新建 Worker，选择 **Connect to Git**，授权并选择 fork 后的仓库和分支。
 3. 构建命令填 `npm run build`；如果 Dashboard 不要求构建，则直接使用仓库里已提交的 [worker.js](worker.js)。
 4. 在 Worker 的 **Settings → Variables and Secrets** 添加 `proxy_url` 和 `token_prefix`，并在 **Settings → Runtime** 开启 `nodejs_compat`。
