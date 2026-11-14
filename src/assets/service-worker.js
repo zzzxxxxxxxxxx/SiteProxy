@@ -205,8 +205,9 @@ self.addEventListener("fetch", (event) => {
                     }
                 }
             }
-            const targetOrigin = new URL(targetUrl).origin;
-            let requestMode = targetOrigin === self.location.origin ? "same-origin" : event.request.mode;
+            const rewrittenTargetOrigin = new URL(targetUrl).origin;
+            let requestMode =
+                rewrittenTargetOrigin === self.location.origin ? "same-origin" : event.request.mode;
             if (requestMode === "navigate") {
                 requestMode = "same-origin";
             }
