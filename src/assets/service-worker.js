@@ -4,11 +4,6 @@
  * This is a reverse-engineered equivalent, not the original source.
  * See README.md in this directory for scope and limitations.
  */
-const proxy_url_prefix = "http://localhost:5006/user22334455/";
-const proxy_real_protocol = "https";
-const proxy_real_host = "example.com";
-const config_proxy_url = "http://localhost:5006";
-const config_token_prefix = "/user22334455/";
 var hostMap = {};
 function stripProxyPrefix(url) {
     if (!url.startsWith(proxy_url_prefix)) {
