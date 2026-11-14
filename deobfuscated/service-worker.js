@@ -240,7 +240,9 @@ self.addEventListener("fetch", argA => {
     headers.set("siteproxy-newreferer", targetOrigin);
     headers.set("siteproxy-sw", "1");
     let decodedSearch = decodeProxiedUrl(requestUrl.search);
-    const isInternalRequest = config_proxy_url.endsWith(requestUrl.host) && (requestUrl.pathname === "/siteproxy-response-injected.js" || requestUrl.pathname === "/siteproxy_service_worker.js");
+    const serviceWorkerPrefix = config_token_prefix.endsWith("/") ? config_token_prefix : config_token_prefix + "/";
+    const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
+    const isInternalRequest = config_proxy_url.endsWith(requestUrl.host) && (requestUrl.pathname === "/siteproxy-response-injected.js" || requestUrl.pathname === serviceWorkerPath);
     if (targetProtocol != "undefined" && !isInternalRequest) {
       if (!requestUrl.pathname.startsWith(config_token_prefix)) {
         if (targetHost !== requestUrl.host && !config_proxy_url.endsWith(requestUrl.host)) {

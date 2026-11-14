@@ -99,6 +99,17 @@
 - 删除 `helpers.sHtIE("fgtiA", helpers.CmGZR)` 为真时永远不会进入的 else 分支，`keyPart1`、`keyPart2` 两段大数组随之移除。
 - 207-key 的 `helpers` 表完成字符串/函数内联后删除，`helpers2` 因无引用直接删除；剩余的小型 helper 对象只保留 `equals`、`notEquals`、`stringConstant` 这类 key。
 
+## 安全修复：Service Worker token 泄露
+
+原实现中 `/siteproxy_service_worker.js` 在鉴权之前返回脚本，脚本文本里包含 `proxy_url_prefix` 和 `config_token_prefix`，未授权请求可以直接读出 token。修复后：
+
+- 服务端只接受 `/{token}/siteproxy_service_worker.js`，根路径 `/siteproxy_service_worker.js` 返回 404，不再返回包含 token 的脚本。
+- `client.js` 把 Service Worker 注册到 token 作用域，编码 `proxy_real_protocol`/`proxy_real_host` 查询参数，并把版本升到 `v=4`。
+- 客户端会尝试注销旧的根作用域 Service Worker，避免旧注册继续拦截请求。
+- Service Worker 的 `isInternalRequest` 同步识别 token 作用域下的脚本路径。
+
+验证结果：根路径 404 且响应不含 token；正确 token 路径 200；主页 302、普通 GET 200、错误 token 404 均正常。已经泄露过的 token 仍然必须轮换，不能只依赖这次修复。
+
 ## 生成方式
 
 1. 用 Babel 解析混淆 bundle，定位字符串数组、解码函数和数组轮转 IIFE。

@@ -1214,7 +1214,18 @@
               if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
                 return;
               }
-              navigator.serviceWorker.register("/siteproxy_service_worker.js?proxy_real_protocol=" + proxy_real_protocol + "&proxy_real_host=" + proxy_real_host + "&v=3").then(function (argA) {
+              navigator.serviceWorker.getRegistrations().then(function (registrations) {
+                registrations.forEach(function (registration) {
+                  try {
+                    if (new URL(registration.scope).pathname === "/" && registration.active && registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !== -1) {
+                      registration.unregister();
+                    }
+                  } catch (error) {}
+                });
+              });
+              const serviceWorkerPrefix = config_token_prefix.endsWith("/") ? config_token_prefix : config_token_prefix + "/";
+              const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
+              navigator.serviceWorker.register(serviceWorkerPath + "?proxy_real_protocol=" + encodeURIComponent(proxy_real_protocol) + "&proxy_real_host=" + encodeURIComponent(proxy_real_host) + "&v=4").then(function (argA) {
                 console.log(helpers.stringConstant2, argA.scope, helpers.stringConstant3, proxy_real_protocol, helpers.stringConstant4, proxy_real_host);
                 window.proxy_worker_registration = argA;
                 postCurrentLocation();
