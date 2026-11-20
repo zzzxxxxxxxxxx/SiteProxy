@@ -38,7 +38,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 **方式一：Dashboard 直接粘贴**
 
 1. 获取 `worker.js`：
-   - 从 Release 下载：<a href="https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/worker.js"><kbd>下载 worker.js</kbd></a>
+   - 从 Release 下载：[下载 worker.js](https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/worker.js)
    - 或者本地构建：
 
 ```bash
@@ -75,7 +75,7 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 **方式一：Release 产物**
 
 1. 安装 Node.js 22+。
-2. 从 Release 下载 <a href="https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/bundle.mjs"><kbd>下载 bundle.mjs</kbd></a>。
+2. 从 Release 下载 [下载 bundle.mjs](https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/bundle.mjs)。
 3. 新建 `config.json`，例如：
 
 ```json
