@@ -8,18 +8,18 @@
     if (!window.siteproxy_injected_flag) {
         window.siteproxy_injected_flag = true;
         try {
-            console.log("[siteproxy] Injected script start");
+            console.log("[SiteProxy] Injected script start");
             if (window.siteproxyLog) {
-                window.siteproxyLog("[siteproxy] injected script starting");
+                window.siteproxyLog("[SiteProxy] injected script starting");
             }
             window.addEventListener("popstate", function (event) {
                 if (window.siteproxyLog) {
-                    window.siteproxyLog("[siteproxy] popstate", window.location.href);
+                    window.siteproxyLog("[SiteProxy] popstate", window.location.href);
                 }
             });
             window.addEventListener("hashchange", function (event) {
                 if (window.siteproxyLog) {
-                    window.siteproxyLog("[siteproxy] hashchange", event.newURL);
+                    window.siteproxyLog("[SiteProxy] hashchange", event.newURL);
                 }
             });
             window.___URL = window.URL;
@@ -505,13 +505,13 @@
                 var originalPushState = History.prototype.pushState;
                 var originalReplaceState = History.prototype.replaceState;
                 if (window.siteproxyLog) {
-                    window.siteproxyLog("[siteproxy] Overriding History.pushState/replaceState");
+                    window.siteproxyLog("[SiteProxy] Overriding History.pushState/replaceState");
                 }
-                console.log("[siteproxy] Overriding History.pushState/replaceState");
+                console.log("[SiteProxy] Overriding History.pushState/replaceState");
                 if (window.self === window.top) {
                     History.prototype.pushState = function (state, title, url) {
                         try {
-                            console.log("[siteproxy] pushState called", url);
+                            console.log("[SiteProxy] pushState called", url);
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[pushState] original url:", url);
                             }
@@ -527,7 +527,7 @@
                     };
                     History.prototype.replaceState = function (state, title, url) {
                         try {
-                            console.log("[siteproxy] replaceState called", url);
+                            console.log("[SiteProxy] replaceState called", url);
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[replaceState] original url:", url);
                             }
@@ -683,9 +683,9 @@
                 }
                 let locationWrapper = new LocationWrapper(originalLocation);
                 if (window.siteproxyLog) {
-                    window.siteproxyLog("[siteproxy] Creating LocationWrapper and assigning to window.___location");
+                    window.siteproxyLog("[SiteProxy] Creating LocationWrapper and assigning to window.___location");
                 }
-                console.log("[siteproxy] Creating LocationWrapper and assigning to window.___location");
+                console.log("[SiteProxy] Creating LocationWrapper and assigning to window.___location");
                 window.___location = locationWrapper;
                 document.___location = window.___location;
                 Object.defineProperty(window, "___location", {
@@ -1254,7 +1254,7 @@
                 window.traverseAndModifyNode = traverseAndModifyNode;
             })();
             (function () {
-                console.log("[siteproxy] Service Worker section starting");
+                console.log("[SiteProxy] Service Worker section starting");
                 function postCurrentLocation() {
                     if (!proxy_real_protocol || window.self !== window.top) {
                         return;
@@ -1270,13 +1270,13 @@
                     }
                 }
                 if ("serviceWorker" in navigator) {
-                    console.log("[siteproxy] Service worker supported, checking registrations");
+                    console.log("[SiteProxy] Service worker supported, checking registrations");
                     var serviceWorkerRegistrations;
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
                             serviceWorkerRegistrations = registrations;
-                            console.log("[siteproxy] Number of registrations:", serviceWorkerRegistrations.length);
+                            console.log("[SiteProxy] Number of registrations:", serviceWorkerRegistrations.length);
                             var hasRegistration = serviceWorkerRegistrations.some(function (registration) {
                                 if (
                                     registration.active &&
@@ -1373,7 +1373,7 @@
                 if (slashIndex !== -1) {
                     proxyHost = proxyHost.substring(0, slashIndex);
                 }
-                console.log("[siteproxy] cookiePath:", proxyTokenPrefix, "proxy_host:", proxyHost);
+                console.log("[SiteProxy] cookiePath:", proxyTokenPrefix, "proxy_host:", proxyHost);
                 let proxyCookies = new Set();
                 function isExpired(timestamp) {
                     const lastTime = new Date(timestamp);
@@ -1381,7 +1381,7 @@
                     return lastTime < now;
                 }
                 function rewriteCookie(cookie) {
-                    console.log("[siteproxy] clientCookieModify called with:", cookie);
+                    console.log("[SiteProxy] clientCookieModify called with:", cookie);
                     const nameMatch = cookie.match(/^([^=]+)=/);
                     const cookieName = nameMatch ? nameMatch[1] : "";
                     const isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
@@ -1437,7 +1437,7 @@
                         }
                     }
                     rewritten = rewritten.replace(/; ;|;;/g, ";");
-                    console.log("[siteproxy] clientCookieModify returning:", rewritten);
+                    console.log("[SiteProxy] clientCookieModify returning:", rewritten);
                     return rewritten;
                 }
                 const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
@@ -1470,20 +1470,20 @@
                                 originalCookieSetter.call(document, expiredCookie);
                             }
                         } catch (error) {
-                            console.error("[siteproxy] removeRootPathCookies error:", error);
+                            console.error("[SiteProxy] removeRootPathCookies error:", error);
                         }
                     }
                     Object.defineProperty(document, "cookie", {
                         get: originalCookieGetter,
                         set: function (cookie) {
                             const rewritten = rewriteCookie(cookie);
-                            console.log("[siteproxy] cookie setter modified:", rewritten);
+                            console.log("[SiteProxy] cookie setter modified:", rewritten);
                             try {
                                 const result = originalCookieSetter.call(this, rewritten);
                                 removeRootPathCookies();
                                 return result;
                             } catch (error) {
-                                console.error("[siteproxy] cookie setter error:", error);
+                                console.error("[SiteProxy] cookie setter error:", error);
                                 throw error;
                             }
                         },
