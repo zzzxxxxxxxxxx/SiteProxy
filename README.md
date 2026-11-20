@@ -25,12 +25,21 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 ## 部署
 
+预构建产物发布在 [GitHub Releases](https://github.com/zzzxxxxxxxxxx/siteproxy/releases)：
+
+- [worker.js](https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/worker.js)：Cloudflare Workers 入口
+- [bundle.mjs](https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/bundle.mjs)：Node.js 入口
+
+这两个文件不纳入 Git 仓库，可以选择下载 Release 产物或从源码构建。
+
 <details>
 <summary><code><strong>「 Cloudflare Workers 部署 」</strong></code></summary>
 
 **方式一：Dashboard 直接粘贴**
 
-1. 本地安装依赖并生成 Worker 产物：
+1. 获取 `worker.js`：
+   - 从 Release 下载：`https://github.com/zzzxxxxxxxxxx/siteproxy/releases/latest/download/worker.js`
+   - 或者本地构建：
 
 ```bash
 npm install
@@ -38,7 +47,7 @@ npm run build
 ```
 
 2. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
-3. 进入编辑器的代码页，把本地生成的根目录 `worker.js` 内容完整粘贴进去并部署。
+3. 进入编辑器的代码页，把 `worker.js` 内容完整粘贴进去并部署。
 4. 在 Worker 的 **Settings → Variables and Secrets** 添加：
    - `proxy_url`：Worker 的访问地址，例如 `https://proxy.example.com`，结尾不要带 `/`；实际填你的 Worker 域名
    - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
@@ -54,7 +63,7 @@ npm run build
 3. 在 Worker 的 **Settings → Variables and Secrets** 修改 `proxy_url` 和 `token_prefix`。
 4. 保存并部署。
 
-仓库不提交 `worker.js` 和 `bundle.mjs`。Cloudflare Workers 构建会自动识别 `package.json` 中的 `npm run build`，生成 `wrangler.jsonc` 指定的 `worker.js`；Wrangler 的构建监视目录设为 `./src`，源码发生变化后需要重新构建。
+仓库不提交 `worker.js` 和 `bundle.mjs`。Cloudflare Workers 构建会按照 `wrangler.jsonc` 执行 `npm run build`，生成 `main` 指定的 `worker.js`；构建监视目录为 `./src`。
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
@@ -63,11 +72,34 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 <details>
 <summary><code><strong>「 Node.js / VPS 部署 」</strong></code></summary>
 
-1. 安装 Node.js 22+，克隆仓库并安装依赖。
-2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
-3. 生成 Node 产物：
+**方式一：Release 产物**
+
+1. 安装 Node.js 22+。
+2. 从 Release 下载 `bundle.mjs`。
+3. 新建 `config.json`，例如：
+
+```json
+{
+  "proxy_url": "https://proxy.example.com",
+  "token_prefix": "/your-password/",
+  "local_listen_port": 5006
+}
+```
+
+4. 在 `bundle.mjs` 和 `config.json` 所在目录启动：
 
 ```bash
+node bundle.mjs
+```
+
+**方式二：源码构建**
+
+1. 克隆仓库并安装 Node.js 22+。
+2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
+3. 安装依赖并生成 Node 产物：
+
+```bash
+npm install
 npm run build
 ```
 
@@ -75,13 +107,19 @@ npm run build
 
 ```bash
 npm start
-# 或使用进程管理器
+```
+
+也可以使用 PM2：
+
+```bash
 npm install -g pm2
 pm2 start bundle.mjs --name siteproxy
 pm2 save
 ```
 
-5. 使用 Nginx 终止 TLS 并反向代理到本地端口：
+**使用 Nginx 终止 TLS**
+
+把 Nginx 反向代理到本地端口：
 
 ```nginx
 server {
@@ -98,7 +136,7 @@ server {
 }
 ```
 
-6. 访问 `https://proxy.example.com/your-password/`。
+访问 `https://proxy.example.com/your-password/`。
 
 Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 
