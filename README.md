@@ -30,13 +30,20 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 **方式一：Dashboard 直接粘贴**
 
-1. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
-2. 进入编辑器的代码页，把仓库根目录 [worker.js](worker.js) 的内容完整粘贴进去并部署。
-3. 在 Worker 的 **Settings → Variables and Secrets** 添加：
+1. 本地安装依赖并生成 Worker 产物：
+
+```bash
+npm install
+npm run build
+```
+
+2. 在 Cloudflare Dashboard 打开 **Workers & Pages**，新建一个 Worker。
+3. 进入编辑器的代码页，把本地生成的根目录 `worker.js` 内容完整粘贴进去并部署。
+4. 在 Worker 的 **Settings → Variables and Secrets** 添加：
    - `proxy_url`：Worker 的访问地址，例如 `https://proxy.example.com`，结尾不要带 `/`；实际填你的 Worker 域名
    - `token_prefix`：例如 `/your-password/`，首尾都要有 `/`
-4. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
-5. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
+5. 在 **Settings → Runtime** 的 Compatibility flags 中加上 `nodejs_compat`。`worker.js` 依赖 Node 兼容层，不加会启动失败。
+6. 保存并重新部署，然后访问 `{proxy_url}{token_prefix}`。
 
 如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
 
@@ -47,7 +54,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 3. 在 Worker 的 **Settings → Variables and Secrets** 修改 `proxy_url` 和 `token_prefix`。
 4. 保存并部署。
 
-仓库已包含 `worker.js`，可以直接部署；修改 `src/` 后再重新生成并提交产物即可。
+仓库不提交 `worker.js` 和 `bundle.mjs`。Cloudflare Workers 构建会自动识别 `package.json` 中的 `npm run build`，生成 `wrangler.jsonc` 指定的 `worker.js`；Wrangler 的构建监视目录设为 `./src`，源码发生变化后需要重新构建。
 
 Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可改用 VPS 部署；免费套餐对请求和响应体大小也有限制。
 
@@ -58,17 +65,23 @@ Cloudflare 的出口 IP 可能被部分站点限制，遇到访问异常时可�
 
 1. 安装 Node.js 22+，克隆仓库并安装依赖。
 2. 修改 `config.json`，把 `proxy_url` 设为最终的 `https://` 地址。
-3. 启动服务：
+3. 生成 Node 产物：
 
 ```bash
-node bundle.mjs
+npm run build
+```
+
+4. 启动服务：
+
+```bash
+npm start
 # 或使用进程管理器
 npm install -g pm2
 pm2 start bundle.mjs --name siteproxy
 pm2 save
 ```
 
-4. 使用 Nginx 终止 TLS 并反向代理到本地端口：
+5. 使用 Nginx 终止 TLS 并反向代理到本地端口：
 
 ```nginx
 server {
@@ -85,7 +98,7 @@ server {
 }
 ```
 
-5. 访问 `https://proxy.example.com/your-password/`。
+6. 访问 `https://proxy.example.com/your-password/`。
 
 Node 进程本身只提供 HTTP，TLS 由 Nginx、Caddy 等反向代理负责。
 
@@ -158,12 +171,12 @@ Hono 应用（Node / Cloudflare Worker）
 │   └── build.mjs              # esbuild 打包脚本
 ├── config.json                # Node 运行配置
 ├── wrangler.jsonc              # Cloudflare Workers 配置
-├── bundle.mjs                 # 构建产物：Node 入口
-├── worker.js                  # 构建产物：Workers 入口
+├── bundle.mjs                 # 构建产物：Node 入口（已忽略）
+├── worker.js                  # 构建产物：Workers 入口（已忽略）
 └── package.json
 ```
 
-`bundle.mjs` 和 `worker.js` 已随仓库提交，普通部署直接使用即可；修改 `src/` 后再重新生成，不要手工编辑产物。
+`bundle.mjs` 和 `worker.js` 由 `npm run build` 生成并写入 `.gitignore`，不纳入版本控制。Node 部署需要先构建再启动；Cloudflare Workers 构建会自动执行项目构建命令。不要手工编辑这两个产物。
 
 ## 开发
 
@@ -172,7 +185,7 @@ Hono 应用（Node / Cloudflare Worker）
 | 命令 | 说明 |
 | --- | --- |
 | `npm run build` | 用 esbuild 生成 Node 产物 `bundle.mjs` 与 Workers 产物 `worker.js` |
-| `npm start` | 运行 Node 产物 |
+| `npm start` | 运行已构建的 Node 产物，首次运行前需要先执行 `npm run build` |
 
 ### 构建说明
 

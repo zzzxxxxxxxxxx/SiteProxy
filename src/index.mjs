@@ -23,11 +23,9 @@ loadConfig((config) => {
     //    directly instead of being treated as an upstream URL.
     honoApp.use("*", async (context, next) => {
         if (context.req.path.endsWith("siteproxy-response-injected.js")) {
-            return context.text(clientScriptSource, {
-                headers: {
-                    "Content-Type": "application/javascript",
-                    "Cache-Control": "no-cache, no-store, must-revalidate"
-                }
+            return context.text(clientScriptSource, 200, {
+                "Content-Type": "application/javascript",
+                "Cache-Control": "no-cache, no-store, must-revalidate"
             });
         }
         await next();
