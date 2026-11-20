@@ -6,6 +6,7 @@
  */
 
 import { createRequire } from "module";
+const DEFAULT_TOKEN_PREFIX = "/default/";
 function isNodeEnvironment() {
     if (typeof globalThis.addEventListener !== "undefined") {
         return false;
@@ -20,8 +21,15 @@ var appConfig;
  * keeps the proxy from becoming an unauthenticated open proxy by accident.
  */
 function normalizeConfig(config) {
-    if (config.token_prefix === "/" || config.token_prefix === "//" || config.token_prefix === "") {
-        config.token_prefix = "/default/";
+    if (
+        config.token_prefix === undefined ||
+        config.token_prefix === null ||
+        config.token_prefix === "" ||
+        config.token_prefix === "/" ||
+        config.token_prefix === "//" ||
+        config.token_prefix === DEFAULT_TOKEN_PREFIX
+    ) {
+        config.token_prefix = DEFAULT_TOKEN_PREFIX;
         config.default_password = true;
     }
     return config;
@@ -33,13 +41,11 @@ function normalizeConfig(config) {
  */
 function loadConfig(onConfig) {
     if (!isNodeEnvironment()) {
-        appConfig = {
+        appConfig = normalizeConfig({
             proxy_url: "http://localhost:5006",
-            token_prefix: "/user22334455/",
             local_listen_port: 5006
-        };
+        });
         console.log("Configuration loaded:", appConfig.proxy_url, "token configured:", Boolean(appConfig.token_prefix));
-        appConfig = normalizeConfig(appConfig);
         onConfig(appConfig);
     } else {
         let moduleUrl;
@@ -53,14 +59,13 @@ function loadConfig(onConfig) {
         let nodeRequire = createRequire(moduleUrl)("fs");
         try {
             let configText = nodeRequire.readFileSync("./config.json", "utf8");
-            appConfig = JSON.parse(configText);
+            appConfig = normalizeConfig(JSON.parse(configText));
             console.log(
                 "Configuration loaded:",
                 appConfig.proxy_url,
                 "token configured:",
                 Boolean(appConfig.token_prefix)
             );
-            appConfig = normalizeConfig(appConfig);
             onConfig(appConfig);
         } catch (error) {
             console.error("Error loading the configuration file:", error);
@@ -88,17 +93,16 @@ function applyWorkerEnv(env) {
 function getConfig() {
     if (isNodeEnvironment()) {
         if (appConfig === undefined) {
-            return {
+            return normalizeConfig({
                 proxy_url: globalThis.proxy_url || "http://localhost:5006",
                 local_listen_port: globalThis.local_listen_port || 5006,
-                token_prefix: globalThis.token_prefix || "/user22334455/"
-            };
+                token_prefix: globalThis.token_prefix
+            });
         } else {
             if (!("token_prefix" in appConfig)) {
-                appConfig.token_prefix =
-                    globalThis.token_prefix || (process.env.NODE_ENV !== "test" ? "/user22334455/" : undefined);
+                appConfig.token_prefix = globalThis.token_prefix;
             }
-            return appConfig;
+            return normalizeConfig(appConfig);
         }
     } else {
         appConfig = {
@@ -140,4 +144,13 @@ function isSpecialSite(url) {
     return matched;
 }
 
-export { isNodeEnvironment, normalizeConfig, loadConfig, getConfig, applyWorkerEnv, isLoginHost, isSpecialSite };
+export {
+    DEFAULT_TOKEN_PREFIX,
+    isNodeEnvironment,
+    normalizeConfig,
+    loadConfig,
+    getConfig,
+    applyWorkerEnv,
+    isLoginHost,
+    isSpecialSite
+};

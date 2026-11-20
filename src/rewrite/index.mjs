@@ -6,7 +6,7 @@
  * functions here treat the upstream body as untrusted text.
  */
 
-import { isLoginHost } from "../config.mjs";
+import { DEFAULT_TOKEN_PREFIX, isLoginHost } from "../config.mjs";
 
 // Replace identifiers while preserving strings, comments, regex literals, and
 // template literals. This is a small tokenizer, not a full JS parser.
@@ -277,7 +277,7 @@ function rewriteInlineScript({
     proxy_real_host: proxyRealHost,
     proxy_real_protocol: proxyRealProtocol,
     proxy_url_prefix: proxyUrlPrefix,
-    token_prefix: tokenPrefix = "/user22334455/",
+    token_prefix: tokenPrefix = DEFAULT_TOKEN_PREFIX,
     skipUrlRewrite = false,
     skipIdentifierRewrite = false
 }) {

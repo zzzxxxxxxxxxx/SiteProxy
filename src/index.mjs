@@ -17,7 +17,7 @@ const honoApp = new Hono();
 
 loadConfig((config) => {
     globalThis.proxy_url = config.proxy_url;
-    globalThis.token_prefix = config.token_prefix || "/user22334455/";
+    globalThis.token_prefix = config.token_prefix;
 
     // 1. Browser client script. Kept before the proxy middleware so it is served
     //    directly instead of being treated as an upstream URL.
