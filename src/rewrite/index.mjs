@@ -155,10 +155,10 @@ function rewriteJavaScript(source, pattern, replacement) {
                                     let nestedBraceDepth = 1;
                                     let nestedEnd = templateEnd + 2;
                                     while (nestedEnd < length && nestedBraceDepth > 0) {
-                                        let nestedChar2 = source[nestedEnd];
-                                        if (nestedChar2 === "{") {
+                                        let nestedTemplateChar = source[nestedEnd];
+                                        if (nestedTemplateChar === "{") {
                                             nestedBraceDepth++;
-                                        } else if (nestedChar2 === "}") {
+                                        } else if (nestedTemplateChar === "}") {
                                             nestedBraceDepth--;
                                         }
                                         nestedEnd++;
@@ -475,12 +475,12 @@ function rewriteInlineScript({
             );
             let urlAttrPattern =
                 /(?<![\w-])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
-            url = url.replace(urlAttrPattern, (fullMatch2, attrName2, quoteChar2, urlValue) => {
+            url = url.replace(urlAttrPattern, (urlAttributeMatch, urlAttributeName, urlAttributeQuote, urlValue) => {
                 let rewrittenAttrUrl = rewriteUrl(urlValue);
                 if (rewrittenAttrUrl === urlValue) {
-                    return fullMatch2;
+                    return urlAttributeMatch;
                 } else {
-                    return attrName2 + "=" + quoteChar2 + rewrittenAttrUrl + quoteChar2;
+                    return urlAttributeName + "=" + urlAttributeQuote + rewrittenAttrUrl + urlAttributeQuote;
                 }
             });
             return url;

@@ -74,10 +74,10 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
     let pathAfterPrefix = requestUrl.pathname.substring(tokenPrefix.length);
     let { protocol: targetProtocol, host: targetHost } = protocolHostParser(pathAfterPrefix);
-    let cookieValues2 = parseCookieHeader(req.raw.headers.cookie || "");
+    let fallbackCookieValues = parseCookieHeader(req.raw.headers.cookie || "");
     if (!targetProtocol || !targetHost) {
-        targetProtocol = cookieValues2.proxy_real_protocol;
-        targetHost = cookieValues2.proxy_real_host;
+        targetProtocol = fallbackCookieValues.proxy_real_protocol;
+        targetHost = fallbackCookieValues.proxy_real_host;
     }
     if (targetProtocol !== "http" && targetProtocol !== "https") {
         return next();
@@ -120,10 +120,10 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         });
         let cookieHeader = "";
         let cookieName = null;
-        for (let headerName2 in headerObject) {
-            if (headerName2.toLowerCase() === "cookie") {
-                cookieHeader = headerObject[headerName2];
-                cookieName = headerName2;
+        for (let cookieHeaderKey in headerObject) {
+            if (cookieHeaderKey.toLowerCase() === "cookie") {
+                cookieHeader = headerObject[cookieHeaderKey];
+                cookieName = cookieHeaderKey;
                 break;
             }
         }
@@ -179,7 +179,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         return headerObject;
     };
     // Filter upstream response headers and scope Set-Cookie to the proxy path.
-    let processResponseHeaders = async (responseHeaders, oversizedHeaders) => {
+    let processResponseHeaders = async (responseHeaders, overflowHeaderTarget) => {
         let resultHeaders = new Headers();
         let setCookieValues = [];
         let maxHeaderLength = 4096;
@@ -193,43 +193,43 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             "content-security-policy-report-only"
         ]);
         let hasTransferEncoding = responseHeaders.has("transfer-encoding");
-        responseHeaders.forEach((headerValue2, headerName3) => {
-            let lowerName = headerName3.toLowerCase();
+        responseHeaders.forEach((responseHeaderValue, responseHeaderName) => {
+            let lowerName = responseHeaderName.toLowerCase();
             if (lowerName !== "set-cookie") {
                 if (reportOnlyHeaders.has(lowerName) || (lowerName === "content-length" && hasTransferEncoding)) {
                     return;
                 }
-                if (headerValue2 && headerValue2.length > maxHeaderLength) {
+                if (responseHeaderValue && responseHeaderValue.length > maxHeaderLength) {
                     if ((responseHeaders.get("content-type") || "").toLowerCase().includes("text/event-stream")) {
                         console.log(
                             "Dropping oversized response header (streaming response):",
-                            headerName3,
+                            responseHeaderName,
                             "size=",
-                            headerValue2.length
+                            responseHeaderValue.length
                         );
                         return;
                     }
-                    if (!oversizedHeaders) {
+                    if (!overflowHeaderTarget) {
                         console.log(
                             "Dropping oversized response header (no service worker to unwrap it):",
-                            headerName3,
+                            responseHeaderName,
                             "size=",
-                            headerValue2.length
+                            responseHeaderValue.length
                         );
                         return;
                     }
-                    oversizedHeaders[headerName3] = headerValue2;
+                    overflowHeaderTarget[responseHeaderName] = responseHeaderValue;
                     console.log(
                         "Smuggling oversized response header via body:",
-                        headerName3,
+                        responseHeaderName,
                         "size=",
-                        headerValue2.length
+                        responseHeaderValue.length
                     );
                     return;
                 }
-                resultHeaders.set(headerName3, headerValue2);
+                resultHeaders.set(responseHeaderName, responseHeaderValue);
             } else {
-                setCookieValues.push(headerValue2);
+                setCookieValues.push(responseHeaderValue);
             }
         });
         let cookiePath = cookiePathForTarget(tokenPrefix, targetProtocol, targetHost);
@@ -273,9 +273,9 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
     let headerEntries = forwardHeaders;
     forwardHeaders = new Headers();
-    for (let headerName4 in headerEntries) {
-        if (headerEntries.hasOwnProperty(headerName4)) {
-            forwardHeaders.append(headerName4, headerEntries[headerName4]);
+    for (let forwardHeaderName in headerEntries) {
+        if (headerEntries.hasOwnProperty(forwardHeaderName)) {
+            forwardHeaders.append(forwardHeaderName, headerEntries[forwardHeaderName]);
         }
     }
     let body = context.req.method !== "GET" ? await context.req.arrayBuffer() : undefined;
@@ -310,13 +310,13 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         return;
     }
     // The service worker opts into the body-header envelope only when present.
-    let oversizedHeaders2 = context.req.raw.headers.get("siteproxy-sw") === "1" ? {} : null;
-    let newResHeaders = await processResponseHeaders(proxyResponse.headers, oversizedHeaders2);
+    let oversizedHeaders = context.req.raw.headers.get("siteproxy-sw") === "1" ? {} : null;
+    let newResHeaders = await processResponseHeaders(proxyResponse.headers, oversizedHeaders);
     context.res = await responseBuilder({
         proxyResponse: proxyResponse,
         newResHeaders: newResHeaders,
         req: req,
-        oversizedHeaders: oversizedHeaders2
+        oversizedHeaders
     });
 };
 

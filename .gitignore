@@ -1,5 +1,7 @@
 node_modules
 dist
+/bundle.mjs
+/worker.js
 src/renderer/pages/.umi
 src/renderer/pages/.umi-production
 release

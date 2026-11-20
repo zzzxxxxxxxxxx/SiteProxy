@@ -293,13 +293,11 @@ async function buildProxyResponse(
             let reader = body.getReader();
             let chunks = [];
             let totalLength = 0;
-            while (true) {
-                let { value: chunk, done: done } = await reader.read();
-                if (done) {
-                    break;
-                }
-                chunks.push(chunk);
-                totalLength += chunk.byteLength;
+            let readResult = await reader.read();
+            while (!readResult.done) {
+                chunks.push(readResult.value);
+                totalLength += readResult.value.byteLength;
+                readResult = await reader.read();
             }
             bodyBytes = new Uint8Array(totalLength);
             let offset = 0;
@@ -361,14 +359,6 @@ function rewriteRedirectLocation(
 }
 // Decode, rewrite, and re-encode an upstream body. Only HTML/JS/CSS below 500
 // status is buffered and modified; other responses are streamed through.
-function isGithubHomeRequest(req) {
-    try {
-        const path = new URL(req.url).pathname;
-        return path.endsWith("/https/github.com/") || path.endsWith("/https/github.com");
-    } catch (error) {
-        return false;
-    }
-}
 async function rewriteResponseBody(
     proxyResponse,
     newResHeaders,
@@ -478,8 +468,7 @@ async function rewriteResponseBody(
                 proxy_real_protocol: proxyRealProtocol,
                 proxy_url_prefix: proxyUrlPrefix,
                 token_prefix: activeConfig.token_prefix,
-                skipUrlRewrite:
-                    isJavaScript || (isHtml && proxyRealHost === "github.com" && isGithubHomeRequest(req)),
+                skipUrlRewrite: isJavaScript,
                 skipIdentifierRewrite: isCss
             });
             if (isJavaScript) {

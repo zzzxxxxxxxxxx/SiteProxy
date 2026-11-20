@@ -120,31 +120,27 @@
                 }
                 window.removeProxyPrefixFallback = removeProxyPrefixFallback;
                 window.removeProxyPrefix = (url) => window.urlMeta.unrewrite(url);
+                function stripRepeatedPrefix(value, prefix) {
+                    if (!prefix) {
+                        return value;
+                    }
+                    while (value.startsWith(prefix) || value.startsWith("/" + prefix)) {
+                        if (value.startsWith(prefix)) {
+                            value = value.substring(prefix.length);
+                        } else {
+                            value = value.substring(prefix.length + 1);
+                        }
+                    }
+                    return value;
+                }
                 function rewriteUrl(url, protocol, host) {
                     if (!url.startsWith(config_proxy_url)) {
                         return removeProxyPrefixFallback(url);
                     }
                     let path = url.replace(config_proxy_url, "").replace(new RegExp("^/+", ""), "");
-                    let prefix = "p";
-                    while (true) {
-                        if (path.startsWith(prefix)) {
-                            path = path.substring(prefix.length);
-                        } else if (path.startsWith("/" + prefix)) {
-                            path = path.substring(1 + prefix.length);
-                        } else {
-                            break;
-                        }
-                    }
+                    path = stripRepeatedPrefix(path, "p");
                     let tokenPrefix = config_token_prefix ? config_token_prefix.substring(1) : "";
-                    while (true) {
-                        if (path.startsWith(tokenPrefix)) {
-                            path = path.substring(tokenPrefix.length);
-                        } else if (path.startsWith("/" + tokenPrefix)) {
-                            path = path.substring(1 + tokenPrefix.length);
-                        } else {
-                            break;
-                        }
-                    }
+                    path = stripRepeatedPrefix(path, tokenPrefix);
                     path = path.replace(new RegExp("^/+", ""), "");
                     if (!path) {
                         return protocol + "://" + host + "/";
@@ -200,8 +196,6 @@
                         if (window.siteproxyLog) {
                             window.siteproxyLog("[URLMeta.rewrite] input:", input);
                         }
-                        if (input.indexOf("http://localhost:5006/results?search_query=test") != -1) {
-                        }
                         if (input.startsWith("data:")) {
                             return input;
                         }
@@ -247,11 +241,11 @@
                             let portMatch = host ? host.match(new RegExp(":(\\d{1,5})$", "")) : null;
                             let port = portMatch ? portMatch[1] : "";
                             let parsedUrl = new URL(input, this.baseUrl.href);
-                            let proxyHost2 = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-                            if (proxyHost2.endsWith("/")) {
-                                proxyHost2 = proxyHost2.slice(0, -1);
+                            let proxyUrlHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
+                            if (proxyUrlHost.endsWith("/")) {
+                                proxyUrlHost = proxyUrlHost.slice(0, -1);
                             }
-                            if (parsedUrl.origin === window.location.origin || parsedUrl.host === proxyHost2) {
+                            if (parsedUrl.origin === window.location.origin || parsedUrl.host === proxyUrlHost) {
                                 const tokenPrefix = config_token_prefix || "";
                                 if (tokenPrefix && parsedUrl.pathname.startsWith(tokenPrefix)) {
                                     return value;
@@ -287,13 +281,13 @@
                             } else if (parsedUrl.port && parsedUrl.port !== defaultPort) {
                                 targetHost += ":" + parsedUrl.port;
                             }
-                            let path2 = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
-                            let hostPath2 = targetHost + path2;
-                            const rewritten2 = proxy_url_prefix + targetProtocol + "/" + hostPath2;
+                            const targetPath = parsedUrl.pathname + parsedUrl.search + parsedUrl.hash;
+                            const targetHostAndPath = targetHost + targetPath;
+                            const proxiedUrl = proxy_url_prefix + targetProtocol + "/" + targetHostAndPath;
                             if (window.siteproxyLog) {
-                                window.siteproxyLog("[URLMeta.rewrite] output:", rewritten2);
+                                window.siteproxyLog("[URLMeta.rewrite] output:", proxiedUrl);
                             }
-                            return rewritten2;
+                            return proxiedUrl;
                         } catch (error) {
                             console.error("URL rewrite error:", error);
                             return rewriteUrlFallback(value);
@@ -359,15 +353,7 @@
                                     tokenPrefix
                                 );
                             }
-                            while (true) {
-                                if (url.startsWith(tokenPrefix)) {
-                                    url = url.substring(tokenPrefix.length);
-                                } else if (url.startsWith("/" + tokenPrefix)) {
-                                    url = url.substring(1 + tokenPrefix.length);
-                                } else {
-                                    break;
-                                }
-                            }
+                            url = stripRepeatedPrefix(url, tokenPrefix);
                             url = url.replace(new RegExp("^/+", ""), "");
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[URLMeta.unrewrite] clean after stripping:", url);
@@ -800,8 +786,8 @@
                         set: function (value) {},
                         configurable: true
                     });
-                } catch (domainError2) {
-                    console.warn("Failed to define document.domain:", domainError2);
+                } catch (documentDomainError) {
+                    console.warn("Failed to define document.domain:", documentDomainError);
                 }
                 try {
                     delete navigator.___serviceWorker;
@@ -977,7 +963,9 @@
                 const removeNode = (node) => {
                     try {
                         node.remove();
-                    } catch (error) {}
+                    } catch (error) {
+                        console.warn("Failed to remove Cloudflare beacon:", error);
+                    }
                 };
                 document
                     .querySelectorAll('script[data-cf-beacon], script[src*="cloudflareinsights"]')
@@ -1297,9 +1285,11 @@
                                     console.log("!!! proxy service worker already registered.");
                                     window.proxy_worker_registration = registration;
                                     postCurrentLocation();
-                                    try {
-                                        registration.update();
-                                    } catch (error) {}
+                                    Promise.resolve()
+                                        .then(() => registration.update())
+                                        .catch((error) => {
+                                            console.warn("Failed to update proxy service worker registration:", error);
+                                        });
                                     return true;
                                 }
                                 return false;
@@ -1310,16 +1300,22 @@
                                 }
                                 navigator.serviceWorker.getRegistrations().then(function (registrations) {
                                     registrations.forEach(function (registration) {
+                                        let registrationScope;
                                         try {
-                                            if (
-                                                new URL(registration.scope).pathname === "/" &&
-                                                registration.active &&
-                                                registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !==
-                                                    -1
-                                            ) {
-                                                registration.unregister();
-                                            }
-                                        } catch (error) {}
+                                            registrationScope = new URL(registration.scope).pathname;
+                                        } catch (error) {
+                                            console.warn("Invalid service worker scope:", registration.scope, error);
+                                            return;
+                                        }
+                                        if (
+                                            registrationScope === "/" &&
+                                            registration.active &&
+                                            registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !== -1
+                                        ) {
+                                            registration.unregister().catch((error) => {
+                                                console.warn("Failed to unregister root service worker:", error);
+                                            });
+                                        }
                                     });
                                 });
                                 const serviceWorkerPrefix = config_token_prefix.endsWith("/")
@@ -1570,9 +1566,6 @@
                     }, 4000);
                 }
                 function restoreBingVisibility() {
-                    if (typeof navigator === "object" && navigator.userAgent.includes("jsdom")) {
-                        return;
-                    }
                     let observed = false;
                     function checkVisibility() {
                         if (observed) {
@@ -1652,14 +1645,14 @@
                             setTimeout(restoreVisibility, 500);
                             setTimeout(restoreVisibility, 1500);
                         }
-                    } catch (error) {}
+                    } catch (error) {
+                        console.warn("Failed to configure Bing visibility restoration:", error);
+                    }
                 }
                 document.addEventListener("DOMContentLoaded", () => {
                     traverseAndModifyNode(document.documentElement);
                     showTopBar();
-                    if (typeof navigator === "object" && !navigator.userAgent.includes("jsdom")) {
-                        restoreBingVisibility();
-                    }
+                    restoreBingVisibility();
                 });
                 window.siteproxyAttributeChanged = window.debouncedAttributeChanged;
                 window.removeProxyPrefix = (url) => window.urlMeta.unrewrite(url);

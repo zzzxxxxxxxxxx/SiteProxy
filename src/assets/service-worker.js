@@ -253,13 +253,15 @@ self.addEventListener("fetch", (event) => {
                 return fetch(requestWithBody).then(decodeOversizedHeaders).then(stripCspFromHtml);
             } else {
                 const requestNoBody = new Request(targetUrl, requestInit);
-                return fetch(requestNoBody).then((bodyParam1) => {
-                    if (bodyParam1.status === 404) {
-                        return new Promise((bodyParam2) => setTimeout(() => bodyParam2(bodyParam1), 3000))
+                return fetch(requestNoBody).then((proxiedResponse) => {
+                    if (proxiedResponse.status === 404) {
+                        return new Promise((resolveDelayedResponse) =>
+                            setTimeout(() => resolveDelayedResponse(proxiedResponse), 3000)
+                        )
                             .then(decodeOversizedHeaders)
                             .then(stripCspFromHtml);
                     }
-                    return decodeOversizedHeaders(bodyParam1).then(stripCspFromHtml);
+                    return decodeOversizedHeaders(proxiedResponse).then(stripCspFromHtml);
                 });
             }
         })()
