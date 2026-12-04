@@ -22,29 +22,26 @@ export const serveServiceWorker = async (context, next) => {
     }
 
     const searchParams = requestUrl.searchParams;
-    const proxyRealProtocol = searchParams.get("proxy_real_protocol");
-    const proxyRealHost = searchParams.get("proxy_real_host");
-    if (!proxyRealHost) {
-        return next();
-    }
+    const proxyRealProtocol = searchParams.get("proxy_real_protocol") || "";
+    const proxyRealHost = searchParams.get("proxy_real_host") || "";
 
     // Keep the generated prelude in sync with the service worker's config needs.
     const scriptPrelude =
-        "\n      const proxy_url_prefix = '" +
-        proxyPrefix +
-        "';\n" +
-        "      const proxy_real_protocol = '" +
-        proxyRealProtocol +
-        "';\n" +
-        "      const proxy_real_host = '" +
-        proxyRealHost +
-        "';\n" +
-        "      const config_proxy_url = '" +
-        config.proxy_url +
-        "';\n" +
-        "      const config_token_prefix = '" +
-        config.token_prefix +
-        "';\n    ";
+        "\n      const proxy_url_prefix = " +
+        JSON.stringify(proxyPrefix) +
+        ";\n" +
+        "      const proxy_real_protocol = " +
+        JSON.stringify(proxyRealProtocol) +
+        ";\n" +
+        "      const proxy_real_host = " +
+        JSON.stringify(proxyRealHost) +
+        ";\n" +
+        "      const config_proxy_url = " +
+        JSON.stringify(config.proxy_url) +
+        ";\n" +
+        "      const config_token_prefix = " +
+        JSON.stringify(config.token_prefix) +
+        ";\n    ";
     const scriptBody = scriptPrelude + serviceWorkerSource;
 
     return context.text(scriptBody, 200, {

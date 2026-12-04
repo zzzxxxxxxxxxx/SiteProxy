@@ -6,6 +6,7 @@
  */
 import { getConfig } from "../config.mjs";
 import { parseProtocolHost } from "./cookies.mjs";
+import { targetFromProxyReferer } from "./referer.mjs";
 
 var parseCookieStringSimple = (cookieString) => {
     let cookies = {};
@@ -15,6 +16,9 @@ var parseCookieStringSimple = (cookieString) => {
     });
     return cookies;
 };
+function appendFallbackPath(prefix, pathname) {
+    return !pathname || pathname === "/" ? prefix + "/" : prefix + pathname;
+}
 // Normalize token/referer/cookie-derived paths into a proxied target URL.
 var normalizeProxyRequest = async (context, next) => {
     let config = getConfig();
@@ -33,15 +37,32 @@ var normalizeProxyRequest = async (context, next) => {
         let { protocol: protocol, host: host } = parseProtocolHost(pathname);
         if (protocol === "http" || protocol === "https") {
             pathname = pathname.substring(pathname.indexOf(host) + host.length);
-            let rewrittenUrl = "" + proxyPrefix + protocol + "/" + host + pathname + requestUrl.search;
-            if (pathname) {
-                context.req.extractedUrl = rewrittenUrl;
+            if (pathname === "" && !requestUrl.pathname.endsWith("/")) {
+                const canonicalUrl =
+                    requestUrl.origin + requestUrl.pathname + "/" + requestUrl.search;
+                return context.redirect(canonicalUrl);
             }
+            let rewrittenUrl = "" + proxyPrefix + protocol + "/" + host + pathname + requestUrl.search;
+            context.req.extractedUrl = rewrittenUrl;
             return await next();
         }
     }
     let { protocol: cookieProtocol, host: cookieHost } = parseProtocolHost(pathname);
-    if (pathname === "") {
+    if (cookieProtocol === "http" || cookieProtocol === "https") {
+        const targetPath = pathname.substring(
+            pathname.indexOf(cookieHost) + cookieHost.length
+        );
+        if (targetPath === "" && !requestUrl.pathname.endsWith("/")) {
+            const canonicalUrl =
+                requestUrl.origin + requestUrl.pathname + "/" + requestUrl.search;
+            return context.redirect(canonicalUrl);
+        }
+        const targetPrefix =
+            proxyPrefix + cookieProtocol + "/" + cookieHost;
+        context.req.extractedUrl =
+            appendFallbackPath(targetPrefix, targetPath) + requestUrl.search;
+        return await next();
+    } else if (pathname === "") {
         let homeUrl = proxyPrefix;
         if (pathname) {
             context.req.extractedUrl = homeUrl;
@@ -52,23 +73,35 @@ var normalizeProxyRequest = async (context, next) => {
             return await next();
         }
     } else if (cookieProtocol !== "http" && cookieProtocol !== "https") {
+        const refererTarget = targetFromProxyReferer(
+            context.req.raw.headers.get("referer"),
+            proxyPrefix
+        );
+        if (refererTarget) {
+            let targetPrefix =
+                proxyPrefix + refererTarget.protocol + "/" + refererTarget.host;
+            let refererRewrittenUrl =
+                appendFallbackPath(targetPrefix, pathname) + requestUrl.search;
+            context.req.extractedUrl = refererRewrittenUrl;
+            return await next();
+        }
+        let cookieValues = parseCookieStringSimple(context.req.raw.headers.get("cookie") || "");
+        cookieProtocol = cookieValues.proxy_real_protocol;
+        cookieHost = cookieValues.proxy_real_host;
+        if (cookieProtocol && cookieHost) {
+            let targetPrefix = "" + proxyPrefix + cookieProtocol + "/" + cookieHost;
+            let cookieRewrittenUrl = appendFallbackPath(targetPrefix, pathname) + requestUrl.search;
+            if (pathname) {
+                context.req.extractedUrl = cookieRewrittenUrl;
+            }
+            return await next();
+        }
         if (config.default_password) {
             let defaultHomeUrl = proxyPrefix;
             if (pathname) {
                 context.req.extractedUrl = defaultHomeUrl;
             }
             return context.redirect(defaultHomeUrl);
-        }
-        let cookieValues = parseCookieStringSimple(context.req.raw.headers.get("cookie") || "");
-        cookieProtocol = cookieValues.proxy_real_protocol;
-        cookieHost = cookieValues.proxy_real_host;
-        if (cookieProtocol && cookieHost) {
-            let cookieRewrittenUrl =
-                "" + proxyPrefix + cookieProtocol + "/" + cookieHost + pathname + requestUrl.search;
-            if (pathname) {
-                context.req.extractedUrl = cookieRewrittenUrl;
-            }
-            return await next();
         }
     }
     let unproxiedSearch = unproxyUrl(requestUrl.search);
@@ -84,7 +117,20 @@ var normalizeProxyRequest = async (context, next) => {
 var unproxyUrl = (url) => {
     let config = getConfig();
     let proxyPrefix = config.proxy_url + config.token_prefix;
-    let result = url.replace(new RegExp(proxyPrefix + "(http[s]?)/([^/]+)"), "$1://$2");
+    let result = url;
+    for (const protocol of ["https", "http"]) {
+        const marker = proxyPrefix + protocol + "/";
+        const markerIndex = result.indexOf(marker);
+        if (markerIndex === -1) {
+            continue;
+        }
+        const hostStart = markerIndex + marker.length;
+        const hostEnd = result.indexOf("/", hostStart);
+        const host = result.slice(hostStart, hostEnd === -1 ? result.length : hostEnd);
+        const rest = hostEnd === -1 ? "" : result.slice(hostEnd);
+        result = result.slice(0, markerIndex) + protocol + "://" + host + rest;
+        break;
+    }
     result = result || "";
     return result;
 };

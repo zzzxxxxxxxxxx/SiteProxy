@@ -6,7 +6,7 @@
  * functions here treat the upstream body as untrusted text.
  */
 
-import { DEFAULT_TOKEN_PREFIX, isLoginHost } from "../config.mjs";
+import { DEFAULT_TOKEN_PREFIX } from "../config.mjs";
 
 // Replace identifiers while preserving strings, comments, regex literals, and
 // template literals. This is a small tokenizer, not a full JS parser.
@@ -206,22 +206,18 @@ function rewriteJavaScript(source, pattern, replacement) {
     emitReplaced(length);
     return result;
 }
-// Domain-specific compatibility replacements applied before generic rewriting.
-var siteSpecificReplacements = [
-    {
-        domain: "google.com",
-        replacements: [
-            {
-                regex: /;\w+?\.integrity='sha.+?';/,
-                replacement: ";"
-            }
-        ]
-    }
-];
 // Global identifier replacements used by the injected client bootstrap.
 var identifierReplacements = [
     {
-        regex: /(?<![-\w])location(?![-\w])/,
+        regex: /\b(window|self|globalThis)\.location\b/,
+        replacement: "$1.___location"
+    },
+    {
+        regex: /\bdocument\.location\b/,
+        replacement: "document.___location"
+    },
+    {
+        regex: /(?<![.$\w-])location(?![-\w])(?!\s*[:(])/,
         replacement: "___location"
     },
     {
@@ -231,6 +227,10 @@ var identifierReplacements = [
     {
         regex: /\bdocument.requestStorageAccessFor\b/,
         replacement: "document.___requestStorageAccessFor"
+    },
+    {
+        regex: /(?<![.$\w-])\bwindow(?![-\w])(?!\s*[:(])|(?<=\?)\s*\bwindow(?=\s*:)/,
+        replacement: "___window"
     }
 ];
 // Rewrite each URL candidate in a srcset value while preserving descriptors.
@@ -277,21 +277,33 @@ function rewriteInlineScript({
     proxy_real_host: proxyRealHost,
     proxy_real_protocol: proxyRealProtocol,
     proxy_url_prefix: proxyUrlPrefix,
+    base_url: baseUrl = "",
     token_prefix: tokenPrefix = DEFAULT_TOKEN_PREFIX,
     skipUrlRewrite = false,
     skipIdentifierRewrite = false
 }) {
     let result = String(body);
+    const protectedDataUrls = [];
+    const protectedJsonScripts = [];
     if (typeof body == "string") {
         body.indexOf("document.URL");
     }
+    result = result.replace(
+        /<script\b[^>]*\btype\s*=\s*["'](?:application|text)\/(?:ld\+)?json["'][^>]*>[\s\S]*?<\/script>/gi,
+        (match) => {
+            const token =
+                "__SITEPROXY_JSON_SCRIPT_" +
+                protectedJsonScripts.length +
+                "__";
+            protectedJsonScripts.push(match);
+            return token;
+        }
+    );
     if (!skipUrlRewrite) {
-        siteSpecificReplacements.forEach((siteRule) => {
-            if (proxyRealHost.includes(siteRule.domain)) {
-                siteRule.replacements.forEach((replacementRule) => {
-                    result = result.replace(new RegExp(replacementRule.regex, "g"), replacementRule.replacement);
-                });
-            }
+        result = result.replace(/url\(\s*(["'])data:[\s\S]*?\1\s*\)/gi, (match) => {
+            const token = "__SITEPROXY_DATA_URL_" + protectedDataUrls.length + "__";
+            protectedDataUrls.push(match);
+            return token;
         });
     }
     if (!skipIdentifierRewrite) {
@@ -308,7 +320,24 @@ function rewriteInlineScript({
             linkTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, "")
         );
     }
-    if (!isLoginHost(proxyRealHost) && !skipUrlRewrite) {
+    if (!skipUrlRewrite) {
+        let documentBaseUrl =
+            baseUrl || proxyRealProtocol + "://" + proxyRealHost + "/";
+        let resolveProxyUrl = (value) => {
+            const resolved = new URL(String(value), documentBaseUrl);
+            if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+                return null;
+            }
+            return (
+                proxyUrlPrefix +
+                resolved.protocol.slice(0, -1) +
+                "/" +
+                resolved.host +
+                resolved.pathname +
+                resolved.search +
+                resolved.hash
+            );
+        };
         let rewriteUrlValue = (url) => {
             let hasTokenPrefix =
                 proxyUrlPrefix.endsWith(tokenPrefix) &&
@@ -329,6 +358,7 @@ function rewriteInlineScript({
                 }
                 let isAlreadyProxied =
                     matchedUrl.startsWith("data:") ||
+                    matchedUrl.startsWith("%23") ||
                     matchedUrl.startsWith("#") ||
                     matchedUrl.startsWith(proxyUrlPrefix) ||
                     matchedUrl.startsWith(tokenPrefix) ||
@@ -336,19 +366,14 @@ function rewriteInlineScript({
                 if (isAlreadyProxied) {
                     return match;
                 }
-                let normalizedUrl = matchedUrl;
-                if (normalizedUrl.match(/^https?:\/\//i)) {
-                    let protocol = normalizedUrl.split("://")[0];
-                    let rest = normalizedUrl.split("://")[1];
-                    normalizedUrl = proxyUrlPrefix + protocol + "/" + rest;
-                } else if (!normalizedUrl.match(/^[a-z]+:/i)) {
-                    if (normalizedUrl.startsWith("//")) {
-                        normalizedUrl = proxyUrlPrefix + "https/" + normalizedUrl.slice(2);
-                    } else if (normalizedUrl.startsWith("/")) {
-                        normalizedUrl = proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + normalizedUrl;
-                    } else {
-                        normalizedUrl = proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + "/" + normalizedUrl;
-                    }
+                let normalizedUrl;
+                try {
+                    normalizedUrl = resolveProxyUrl(matchedUrl);
+                } catch {
+                    return match;
+                }
+                if (!normalizedUrl) {
+                    return match;
                 }
                 return quote + "(" + entityPrefix + normalizedUrl + entityPrefix + ")";
             });
@@ -408,6 +433,43 @@ function rewriteInlineScript({
                 }
                 return false;
             }
+            const staticUrlAttributes = new Set([
+                "src",
+                "href",
+                "action",
+                "poster",
+                "cite",
+                "manifest",
+                "data-src",
+                "data-url",
+                "srcset",
+                "imagesrcset",
+                "style"
+            ]);
+            function isInsideDynamicAttribute(source, endIndex) {
+                const tagStart = source.lastIndexOf("<", endIndex);
+                if (tagStart === -1) {
+                    return false;
+                }
+                const tagEnd = source.lastIndexOf(">", endIndex);
+                if (tagStart < tagEnd) {
+                    return false;
+                }
+                const fragment = source.slice(tagStart, endIndex);
+                const attributePattern = /(?:^|\s)([^\s=<>]+)\s*=/g;
+                let attributeName = "";
+                let attributeMatch;
+                while ((attributeMatch = attributePattern.exec(fragment)) !== null) {
+                    attributeName = attributeMatch[1];
+                }
+                if (!attributeName) {
+                    return false;
+                }
+                if (/[:\[]/.test(attributeName) || /^[@(]/.test(attributeName)) {
+                    return true;
+                }
+                return !staticUrlAttributes.has(attributeName.toLowerCase());
+            }
             let quotedUrlPattern = /([\"'])((https?:\/\/[^'\"\s]+)|(\/[^'\"\s]*))[\"']/gi;
             url = url.replace(quotedUrlPattern, (match, quote, matchedUrl, offset, rest, suffix, trailing) => {
                 {
@@ -415,7 +477,15 @@ function rewriteInlineScript({
                     if (!candidateUrl) {
                         return match;
                     }
+                    const preceding = trailing.slice(Math.max(0, suffix - 80), suffix);
+                    if (/\bxmlns(?::[a-z0-9_-]+)?\s*=\s*$/i.test(preceding)) {
+                        return match;
+                    }
+                    if (isInsideDynamicAttribute(trailing, suffix)) {
+                        return match;
+                    }
                     let isAlreadyProxied =
+                        candidateUrl.startsWith("%23") ||
                         candidateUrl.startsWith(proxyUrlPrefix) ||
                         candidateUrl.startsWith(tokenPrefix) ||
                         (hasTokenPrefix && candidateUrl.startsWith(hasTokenPrefix));
@@ -423,20 +493,14 @@ function rewriteInlineScript({
                     if (isAlreadyProxied || isInsideScript) {
                         return match;
                     }
-                    let rewrittenUrl = candidateUrl;
-                    if (candidateUrl.match(/^https?:\/\//i)) {
-                        let protocol = candidateUrl.split("://")[0];
-                        let restPart = candidateUrl.split("://")[1];
-                        rewrittenUrl = proxyUrlPrefix + protocol + "/" + restPart;
-                    } else if (!candidateUrl.match(/^[a-z]+:/i)) {
-                        if (candidateUrl.startsWith("//")) {
-                            rewrittenUrl = proxyUrlPrefix + "https/" + candidateUrl.slice(2);
-                        } else if (candidateUrl.startsWith("/")) {
-                            rewrittenUrl = proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + candidateUrl;
-                        } else {
-                            rewrittenUrl =
-                                proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + "/" + candidateUrl;
-                        }
+                    let rewrittenUrl;
+                    try {
+                        rewrittenUrl = resolveProxyUrl(candidateUrl);
+                    } catch {
+                        return match;
+                    }
+                    if (!rewrittenUrl) {
+                        return match;
                     }
                     return quote + rewrittenUrl + quote;
                 }
@@ -446,25 +510,17 @@ function rewriteInlineScript({
                     return targetUrl;
                 }
                 let isAlreadyProxied =
+                    targetUrl.startsWith("%23") ||
                     targetUrl.startsWith(proxyUrlPrefix) ||
                     targetUrl.startsWith(tokenPrefix) ||
                     (hasTokenPrefix && targetUrl.startsWith(hasTokenPrefix));
                 if (isAlreadyProxied) {
                     return targetUrl;
                 }
-                if (targetUrl.match(/^https?:\/\//i)) {
-                    let protocol = targetUrl.split("://")[0];
-                    let rest = targetUrl.split("://")[1];
-                    return proxyUrlPrefix + protocol + "/" + rest;
-                }
-                if (targetUrl.match(/^[a-z]+:/i)) {
+                try {
+                    return resolveProxyUrl(targetUrl) || targetUrl;
+                } catch {
                     return targetUrl;
-                } else if (targetUrl.startsWith("//")) {
-                    return proxyUrlPrefix + "https/" + targetUrl.slice(2);
-                } else if (targetUrl.startsWith("/")) {
-                    return proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + targetUrl;
-                } else {
-                    return proxyUrlPrefix + proxyRealProtocol + "/" + proxyRealHost + "/" + targetUrl;
                 }
             };
             let srcsetPattern = /\b(srcset|imagesrcset)\s*=\s*(["'])([^"']*)\2/gi;
@@ -474,7 +530,7 @@ function rewriteInlineScript({
                     attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar
             );
             let urlAttrPattern =
-                /(?<![\w-])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
+                /(?<![-\w:\[])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
             url = url.replace(urlAttrPattern, (urlAttributeMatch, urlAttributeName, urlAttributeQuote, urlValue) => {
                 let rewrittenAttrUrl = rewriteUrl(urlValue);
                 if (rewrittenAttrUrl === urlValue) {
@@ -505,6 +561,15 @@ function rewriteInlineScript({
         } else {
             result = rewriteUrlValue(result);
         }
+    }
+    for (let index = 0; index < protectedDataUrls.length; index++) {
+        result = result.replace("__SITEPROXY_DATA_URL_" + index + "__", protectedDataUrls[index]);
+    }
+    for (let index = 0; index < protectedJsonScripts.length; index++) {
+        result = result.replace(
+            "__SITEPROXY_JSON_SCRIPT_" + index + "__",
+            protectedJsonScripts[index]
+        );
     }
     return result;
 }

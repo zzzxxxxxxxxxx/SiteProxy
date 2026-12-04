@@ -1,7 +1,7 @@
 {
   "name": "siteproxy",
-  "version": "2.7.11-2",
-  "description": "Readable SiteProxy web proxy for Cloudflare Workers and Node.js",
+  "version": "3.0.0",
+  "description": "Readable SiteProxy web proxy for Cloudflare Workers and workerd",
   "private": true,
   "type": "module",
   "packageManager": "npm@9.2.0",
@@ -16,17 +16,18 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test",
-    "check": "npm test && node --check bundle.mjs && node --check worker.js",
-    "start": "node bundle.mjs",
+    "check": "npm test && node --check worker.js && npm run test:workerd",
+    "test:workerd": "node scripts/workerd-smoke.mjs",
+    "start:workerd": "workerd serve workerd.capnp",
     "wrangler-login": "wrangler login",
     "deploy-cf-worker": "wrangler deploy"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
     "hono": "4.13.19"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "wrangler": "4.165.0"
+    "workerd": "1.20261201.1",
+    "wrangler": "4.171.0"
   }
 }

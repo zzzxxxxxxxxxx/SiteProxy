@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+const clientSource = fs.readFileSync(new URL("../src/assets/client.js", import.meta.url), "utf8");
+
+test("history URLs are always converted through the proxy", () => {
+    assert.match(
+        clientSource,
+        /function historyUrl\(url\) \{\s*if \(url === undefined \|\| url === null\) \{\s*return url;\s*\}\s*return window\.urlMeta\.rewrite\(url\);/
+    );
+    assert.doesNotMatch(clientSource, /__siteproxyRealPath/);
+});
+
+test("the location proxy is created before the protected property is defined", () => {
+    const proxyIndex = clientSource.indexOf("const proxiedLocation = new Proxy");
+    const propertyIndex = clientSource.indexOf('Object.defineProperty(window, "___location"');
+    assert.ok(proxyIndex > 0);
+    assert.ok(propertyIndex > proxyIndex);
+    assert.doesNotMatch(clientSource, /window\.___location = new Proxy\(window\.___location/);
+});
+
+test("service worker registration is not tied to a stale target host", () => {
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=17"/);
+    assert.doesNotMatch(
+        clientSource,
+        /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
+    );
+});
+
+test("same-origin navigation outside the token prefix is routed back to the target", () => {
+    assert.match(
+        clientSource,
+        /destination\.origin === window\.location\.origin &&\s*destination\.pathname\.startsWith\(tokenPrefix\)/
+    );
+});
+
+test("relative URLs use the current proxied location instead of the initial page URL", () => {
+    assert.match(clientSource, /refreshBaseUrl\(\) \{\s*this\.baseUrl = new URL\(/);
+    assert.match(clientSource, /this\.refreshBaseUrl\(\);\s*const value = input;/);
+});
+
+test("assigning a new query string updates the proxied location", () => {
+    assert.match(
+        clientSource,
+        /set search\(value\) \{\s*this\.originalLocation\.search = value;\s*\}/
+    );
+});
+
+test("document.defaultView exposes the proxied location", () => {
+    assert.match(
+        clientSource,
+        /const proxiedWindow = new Proxy\(window,[\s\S]*?property === "location"[\s\S]*?Object\.defineProperty\(document, "defaultView"/
+    );
+});
+
+test("rewritten window references can access the proxied window", () => {
+    assert.match(
+        clientSource,
+        /Object\.defineProperty\(window, "___window", \{\s*value: proxiedWindow,/
+    );
+});
+
+test("top bar storage access tolerates sandboxed documents", () => {
+    assert.match(clientSource, /function readLocalStorage\(key\)/);
+    assert.match(clientSource, /typeof localStorage === "undefined"/);
+    assert.doesNotMatch(clientSource, /var lastShown = localStorage \?/);
+});
+
+test("URL attributes read back as target URLs rather than proxy URLs", () => {
+    assert.match(
+        clientSource,
+        /Element\.prototype\.getAttribute = function \(attribute\)[\s\S]*?window\.urlMeta\.unrewrite\(value\)/
+    );
+    assert.match(
+        clientSource,
+        /if \(!\/\^\[a-z\]\[a-z0-9\+\.\-\]\*:\/i\.test\(input\)\) \{\s*return input;\s*\}/
+    );
+    assert.match(
+        clientSource,
+        /get\(\) \{\s*const value = descriptor\.get\.call\(this\);[\s\S]*?return window\.urlMeta\.unrewrite\(value\);/
+    );
+});
+
+test("the injected client contains no site-specific behavior patches", () => {
+    assert.doesNotMatch(clientSource, /decodeTrackingRedirectClient/);
+    assert.doesNotMatch(clientSource, /cloudflareinsights|data-cf-beacon/);
+    assert.doesNotMatch(clientSource, /netptop\.com\/youtube|ytRedirected/);
+    assert.doesNotMatch(clientSource, /pathname\.includes\("github\.com"\)|b_content/);
+});

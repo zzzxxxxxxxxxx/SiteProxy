@@ -1,88 +1,88 @@
 /**
- * Application entry point.
- *
- * Creates the Hono app, registers middleware in a deliberate order, starts the
- * Node HTTP server, and exports the Worker fetch entry. The client script route
- * is intentionally registered before the proxy middleware.
+ * Workers/workerd application entry point.
  */
+
 import { Hono } from "hono";
-import { loadConfig, getConfig, isNodeEnvironment, applyWorkerEnv } from "./config.mjs";
+import { applyWorkerEnv, getConfig } from "./config.mjs";
 import { clientScriptSource } from "./embedded/index.mjs";
 import { serveHomePage } from "./routes/home.mjs";
 import { serveServiceWorker } from "./routes/service-worker.mjs";
+import { serveUnregister } from "./routes/unregister.mjs";
 import { normalizeProxyRequest } from "./proxy/normalize.mjs";
 import { proxyRequestMiddleware } from "./proxy/request.mjs";
+import { applyOwnPageHeaders, isSiteProxyOwnPath, sanitizeResponseHeaders } from "./proxy/headers.mjs";
+import { handleWorkerWebSocket } from "./proxy/websocket.mjs";
 
 const honoApp = new Hono();
 
-loadConfig((config) => {
-    globalThis.proxy_url = config.proxy_url;
-    globalThis.token_prefix = config.token_prefix;
+// 1. Attach a correlation ID before any request-specific work.
+honoApp.use("*", async (context, next) => {
+    const requestId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    context.set("requestId", requestId);
+    context.req.requestId = requestId;
+    context.header("X-SiteProxy-Request-Id", requestId);
+    await next();
+});
 
-    // 1. Reject requests when the Worker or Node configuration has no token.
-    honoApp.use("*", async (context, next) => {
-        const activeConfig = getConfig();
-        if (activeConfig.token_configured === false) {
-            return context.text("Configuration error: token_prefix is not configured", 503);
-        }
-        await next();
-    });
+// 2. Reject requests when token_prefix is not configured.
+honoApp.use("*", async (context, next) => {
+    if (getConfig().token_configured === false) {
+        return context.text("Configuration error: token_prefix is not configured", 503);
+    }
+    await next();
+});
 
-    // 2. Browser client script. Kept before the proxy middleware so it is served
-    //    directly instead of being treated as an upstream URL.
-    honoApp.use("*", async (context, next) => {
-        if (context.req.path.endsWith("siteproxy-response-injected.js")) {
-            return context.text(clientScriptSource, 200, {
-                "Content-Type": "application/javascript",
-                "Cache-Control": "no-cache, no-store, must-revalidate"
-            });
-        }
-        await next();
-    });
+// 3. Browser client script is served before proxy URL normalization.
+honoApp.use("*", async (context, next) => {
+    if (context.req.path.endsWith("siteproxy-response-injected.js")) {
+        return context.text(clientScriptSource, 200, {
+            "Content-Type": "application/javascript",
+            "Cache-Control": "no-cache, no-store, must-revalidate"
+        });
+    }
+    await next();
+});
 
-    // 3. Remove upstream CSP headers after proxying. The proxy rewrites bodies
-    //    and injects its own client, so the target policy is not meaningful here.
-    honoApp.use("*", async (context, next) => {
-        await next();
-        context.res.headers.delete("Content-Security-Policy");
-        context.res.headers.delete("Content-Security-Policy-Report-Only");
-    });
-
-    // 4. Proxy pipeline: token-scoped homepage/service worker, target
-    //    normalization, then the upstream fetch and response rewrite.
-    honoApp.use("*", serveHomePage);
-    honoApp.use("*", serveServiceWorker);
-    honoApp.use("*", normalizeProxyRequest);
-    honoApp.use("*", proxyRequestMiddleware);
-
-    honoApp.onError((error, context) => {
-        console.error("Error in middleware for " + context.req.url + ":", error);
-        return context.text("Internal Server Error", 500);
-    });
-
-    // Node-only startup. The adapter is imported dynamically so a Worker build
-    // never evaluates Node HTTP modules at module scope.
-    if (isNodeEnvironment() && process.env.NODE_ENV !== "test") {
-        import("@hono/node-server")
-            .then(({ serve }) => {
-                serve(
-                    {
-                        fetch: honoApp.fetch,
-                        port: config.local_listen_port
-                    },
-                    (address) => {
-                        console.log("Listening on http://localhost:" + address.port);
-                    }
-                );
-            })
-            .catch((error) => console.error("Failed to import @hono/node-server:", error));
+// 4. Strip target policies and transport hints that would otherwise act on the
+//    proxy origin. SiteProxy's own pages receive a small restrictive policy.
+honoApp.use("*", async (context, next) => {
+    await next();
+    sanitizeResponseHeaders(context.res.headers);
+    if (isSiteProxyOwnPath(context.req.path, getConfig())) {
+        applyOwnPageHeaders(context.res.headers);
     }
 });
 
+// 5. Proxy pipeline.
+honoApp.use("*", serveHomePage);
+honoApp.use("*", serveServiceWorker);
+honoApp.use("*", serveUnregister);
+honoApp.use("*", normalizeProxyRequest);
+honoApp.use("*", proxyRequestMiddleware);
+
+honoApp.onError((error, context) => {
+    console.error(
+        "Error in middleware for " + context.req.url + " (request " + context.get("requestId") + "):",
+        error
+    );
+    return context.text("Internal Server Error (request " + context.get("requestId") + ")", 500);
+});
+
 const workerEntry = {
-    fetch(request, env, executionCtx) {
-        // Wrangler [vars] arrive in env, not process.env.
+    async fetch(request, env, executionCtx) {
         applyWorkerEnv(env, request.url);
+        if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+            if (!env?.token_prefix) {
+                return new Response("Configuration error: token_prefix is not configured", { status: 503 });
+            }
+            return handleWorkerWebSocket(request, {
+                proxyUrl: getConfig().proxy_url,
+                tokenPrefix: env.token_prefix
+            });
+        }
         return honoApp.fetch(request, env, executionCtx);
     }
 };

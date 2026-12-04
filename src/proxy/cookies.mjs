@@ -55,27 +55,14 @@ function stripProxyCookies(cookieHeader) {
             kept.push(trimmed);
             continue;
         }
-        if (!trimmed.substring(0, equalsIndex).trim().startsWith("proxy_real_")) {
+        const name = trimmed.substring(0, equalsIndex).trim();
+        if (name.startsWith("siteproxy_h_")) {
+            kept.push("__Host-" + name.slice("siteproxy_h_".length) + trimmed.substring(equalsIndex));
+        } else if (!name.startsWith("proxy_real_") && !name.startsWith("siteproxy_")) {
             kept.push(trimmed);
         }
     }
     return kept.join("; ");
-}
-// Build deletion variants for the same cookie at different Domain/Path scopes.
-function buildCookieVariants(cookie, domain, path = "/") {
-    cookie = cookie.replace(/;?\s*Secure;?/gi, "");
-    cookie = cookie.replace(/;?\s*HttpOnly;?/gi, "");
-    let baseCookie = cookie.replace(/;?\s*Domain\s*=[^;]*/gi, "");
-    baseCookie = baseCookie.replace(/;?\s*Path\s*=[^;]*/gi, "");
-    baseCookie = baseCookie.replace(/; ;/g, ";").replace(/;;/g, ";").trim();
-    baseCookie = baseCookie.replace(/^;|;$/g, "");
-    let pathOnly = baseCookie + ("; Path=" + path);
-    let domainPath = baseCookie + "; Domain=" + domain + "; Path=" + path;
-    let dotDomainPath = baseCookie + "; Domain=." + domain + "; Path=" + path;
-    let rootPath = baseCookie + "; Path=/";
-    let domainRoot = baseCookie + "; Domain=" + domain + "; Path=/";
-    let dotDomainRoot = baseCookie + "; Domain=." + domain + "; Path=/";
-    return [pathOnly, domainPath, dotDomainPath, rootPath, domainRoot, dotDomainRoot];
 }
 function isExpiredDate(date) {
     return new Date(date) < new Date();
@@ -84,9 +71,17 @@ function isExpiredDate(date) {
 function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
     let nameMatch = setCookie.match(/^([^=]+)=/);
     let cookieName = nameMatch ? nameMatch[1] : "";
+    if (cookieName.startsWith("__Host-")) {
+        const rewrittenName = "siteproxy_h_" + cookieName.slice("__Host-".length);
+        setCookie = setCookie.replace(/^([^=]+)=/, rewrittenName + "=");
+        cookieName = rewrittenName;
+    }
     let isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
-    let hasExpires = /Expires\s*=/i.test(setCookie);
-    let hasMaxAge = /Max-Age\s*=/i.test(setCookie);
+    let deleteMatch = setCookie.match(/Max-Age\s*=\s*(-?\d+)/i);
+    let expiresMatchOriginal = setCookie.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
+    let isDeletion =
+        (deleteMatch && Number(deleteMatch[1]) <= 0) ||
+        (expiresMatchOriginal && isExpiredDate(expiresMatchOriginal[1]));
     let rewritten = setCookie.replace(/Domain\s*=\s*[^;]*?(;|$)/gi, "Domain=" + domain + ";");
     let pathMatch = setCookie.match(/Path\s*=\s*([^;]*)(;|$)/i);
     let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
@@ -118,14 +113,10 @@ function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
         rewritten += "; Domain=" + domain + ";";
     }
     rewritten = rewritten.replace(/Max-Age\s*=\s*[^;]*?(;|$)/gi, "");
-    let expiresMatch = rewritten.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
-    if (expiresMatch) {
-        let expiresValue = expiresMatch[1];
-        if (!isExpiredDate(expiresValue)) {
-            rewritten = rewritten.replace(/Expires\s*=\s*[^;]*?(;|$)/gi, "");
-            rewritten += "; Max-Age=1800";
-        }
-    } else if (!hasExpires && !hasMaxAge) {
+    rewritten = rewritten.replace(/Expires\s*=\s*[^;]*?(;|$)/gi, "");
+    if (isDeletion) {
+        rewritten += "; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+    } else {
         rewritten += "; Max-Age=1800";
     }
     rewritten = rewritten.replace(/; ;|;;/g, ";");
@@ -170,6 +161,8 @@ function stripProxyHeaders(headers) {
         let lowerName = name.toLowerCase();
         let isProxyHeader =
             name.startsWith("siteproxy") ||
+            lowerName.startsWith("siteproxy") ||
+            lowerName.startsWith("x-siteproxy") ||
             lowerName.startsWith("cf-") ||
             lowerName.startsWith("x-forwarded") ||
             strippedHeaderNames.has(lowerName);
@@ -187,7 +180,6 @@ export {
     parseCookieHeader,
     stripProxyCookies,
     rewriteSetCookie,
-    buildCookieVariants,
     stripProxyHeaders,
     isMalformedCookie,
     unproxyUrlString

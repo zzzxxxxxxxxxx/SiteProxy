@@ -182,6 +182,10 @@
                         this.baseUrl = new URL(removeProxyPrefixFallback(href));
                         this.frameName = frameName;
                     }
+                    refreshBaseUrl() {
+                        this.baseUrl = new URL(removeProxyPrefixFallback(window.location.href));
+                        return this.baseUrl;
+                    }
                     rewrite(input) {
                         const originalValue = input;
                         if (input && typeof input === "object" && input.href && typeof input.href === "string") {
@@ -192,6 +196,7 @@
                         if (typeof input !== "string") {
                             return originalValue;
                         }
+                        this.refreshBaseUrl();
                         const value = input;
                         if (window.siteproxyLog) {
                             window.siteproxyLog("[URLMeta.rewrite] input:", input);
@@ -328,6 +333,9 @@
                                 window.siteproxyLog("[URLMeta.unrewrite] input:", input);
                             }
                             if (!input.startsWith(proxy_url_prefix)) {
+                                if (!/^[a-z][a-z0-9+.-]*:/i.test(input)) {
+                                    return input;
+                                }
                                 try {
                                     const parsedUrl = new URL(input);
                                     if (parsedUrl.origin === window.location.origin) {
@@ -504,6 +512,12 @@
                 });
                 var originalPushState = History.prototype.pushState;
                 var originalReplaceState = History.prototype.replaceState;
+                function historyUrl(url) {
+                    if (url === undefined || url === null) {
+                        return url;
+                    }
+                    return window.urlMeta.rewrite(url);
+                }
                 if (window.siteproxyLog) {
                     window.siteproxyLog("[SiteProxy] Overriding History.pushState/replaceState");
                 }
@@ -515,14 +529,14 @@
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[pushState] original url:", url);
                             }
-                            url = window.urlMeta.rewrite(url);
+                            url = historyUrl(url);
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[pushState] rewritten url:", url);
                             }
                             return originalPushState.call(this, state, title, url);
                         } catch (error) {
                             console.error("pushState trap error:", error);
-                            return originalPushState.call(this, state, title, url);
+                            return;
                         }
                     };
                     History.prototype.replaceState = function (state, title, url) {
@@ -531,14 +545,14 @@
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[replaceState] original url:", url);
                             }
-                            url = window.urlMeta.rewrite(url);
+                            url = historyUrl(url);
                             if (window.siteproxyLog) {
                                 window.siteproxyLog("[replaceState] rewritten url:", url);
                             }
                             return originalReplaceState.call(this, state, title, url);
                         } catch (error) {
                             console.error("replaceState trap error:", error);
-                            return originalReplaceState.call(this, state, title, url);
+                            return;
                         }
                     };
                 }
@@ -654,7 +668,9 @@
                     get search() {
                         return this.originalLocation.search;
                     }
-                    set search(value) {}
+                    set search(value) {
+                        this.originalLocation.search = value;
+                    }
                     get hash() {
                         return this.originalLocation.hash;
                     }
@@ -686,8 +702,23 @@
                     window.siteproxyLog("[SiteProxy] Creating LocationWrapper and assigning to window.___location");
                 }
                 console.log("[SiteProxy] Creating LocationWrapper and assigning to window.___location");
-                window.___location = locationWrapper;
-                document.___location = window.___location;
+                const proxiedLocation = new Proxy(locationWrapper, {
+                    get(target, property) {
+                        if (property in target) {
+                            const value = target[property];
+                            return typeof value === "function" ? value.bind(target) : value;
+                        }
+                        return originalLocation[property];
+                    },
+                    set(target, property, value) {
+                        if (property in target) {
+                            target[property] = value;
+                        } else {
+                            originalLocation[property] = value;
+                        }
+                        return true;
+                    }
+                });
                 Object.defineProperty(window, "___location", {
                     set: function (value) {
                         if (isInvalidLocationValue(value)) {
@@ -708,7 +739,7 @@
                         locationWrapper.originalLocation.href = rewritten;
                     },
                     get: function () {
-                        return locationWrapper;
+                        return proxiedLocation;
                     },
                     configurable: true
                 });
@@ -732,37 +763,54 @@
                         locationWrapper.originalLocation.href = rewritten;
                     },
                     get: function () {
-                        return locationWrapper;
+                        return proxiedLocation;
                     },
                     configurable: true
                 });
-                window.___location = new Proxy(window.___location, {
+                const boundWindowFunctions = new Map();
+                const proxiedWindow = new Proxy(window, {
                     get(target, property) {
-                        if (property in target) {
-                            const property = target[property];
-                            if (typeof property === "function") {
-                                return property.bind(target);
-                            } else {
-                                return property;
-                            }
+                        if (property === "location") {
+                            return proxiedLocation;
                         }
-                        return originalLocation[property];
+                        if (
+                            property === "window" ||
+                            property === "self" ||
+                            property === "globalThis" ||
+                            ((property === "top" || property === "parent") &&
+                                window.self === window.top)
+                        ) {
+                            return proxiedWindow;
+                        }
+                        const value = Reflect.get(target, property, target);
+                        if (typeof value !== "function") {
+                            return value;
+                        }
+                        if (!boundWindowFunctions.has(property)) {
+                            boundWindowFunctions.set(property, value.bind(target));
+                        }
+                        return boundWindowFunctions.get(property);
                     },
                     set(target, property, value) {
-                        if (property in target) {
-                            target[property] = value;
-                            return true;
-                        }
-                        originalLocation[property] = value;
-                        return true;
+                        return Reflect.set(target, property, value, target);
                     }
+                });
+                Object.defineProperty(document, "defaultView", {
+                    get() {
+                        return proxiedWindow;
+                    },
+                    configurable: true
+                });
+                Object.defineProperty(window, "___window", {
+                    value: proxiedWindow,
+                    configurable: true
                 });
                 Object.defineProperty(document, "URL", {
                     get() {
                         return window.___location.href;
                     },
                     set(value) {
-                        window.___location.href = window.urlMeta.rewrite(value);
+                        window.___location.href = value;
                     },
                     configurable: true
                 });
@@ -952,35 +1000,135 @@
                         }
                     };
                 }
+                if (typeof window.EventSource === "function") {
+                    var OriginalEventSource = window.EventSource;
+                    window.EventSource = new Proxy(OriginalEventSource, {
+                        construct(target, args) {
+                            try {
+                                args[0] = window.urlMeta.rewrite(String(args[0]));
+                            } catch (error) {
+                                console.error("EventSource trap error:", error);
+                            }
+                            return Reflect.construct(target, args);
+                        }
+                    });
+                }
+                function rewriteWebSocketUrl(value) {
+                    const rawValue = String(value);
+                    const proxyOrigin = new URL(config_proxy_url);
+                    proxyOrigin.protocol = proxyOrigin.protocol === "https:" ? "wss:" : "ws:";
+                    const tokenPrefix = config_token_prefix.startsWith("/")
+                        ? config_token_prefix
+                        : "/" + config_token_prefix;
+                    if (rawValue.startsWith(proxyOrigin.origin + tokenPrefix)) {
+                        return rawValue;
+                    }
+                    let target;
+                    try {
+                        target = new URL(rawValue, window.urlMeta.unrewrite(window.location.href));
+                    } catch (error) {
+                        return value;
+                    }
+                    if (target.protocol !== "ws:" && target.protocol !== "wss:") {
+                        return value;
+                    }
+                    const targetProtocol = target.protocol === "wss:" ? "https" : "http";
+                    const targetPath =
+                        tokenPrefix +
+                        targetProtocol +
+                        "/" +
+                        target.host +
+                        target.pathname +
+                        (target.search || "");
+                    const proxyUrl = new URL(targetPath, proxyOrigin.origin);
+                    proxyUrl.searchParams.set("__siteproxy_ws", "1");
+                    proxyUrl.searchParams.set("__siteproxy_page_origin", proxy_real_protocol + "://" + proxy_real_host);
+                    return proxyUrl.href;
+                }
+                if (typeof window.WebSocket === "function") {
+                    var OriginalWebSocket = window.WebSocket;
+                    window.WebSocket = new Proxy(OriginalWebSocket, {
+                        construct(target, args) {
+                            try {
+                                args[0] = rewriteWebSocketUrl(args[0]);
+                            } catch (error) {
+                                console.error("WebSocket trap error:", error);
+                            }
+                            return Reflect.construct(target, args);
+                        }
+                    });
+                }
+                if (typeof window.Worker === "function") {
+                    var OriginalWorker = window.Worker;
+                    window.Worker = new Proxy(OriginalWorker, {
+                        construct(target, args) {
+                            try {
+                                args[0] = window.urlMeta.rewrite(String(args[0]));
+                            } catch (error) {
+                                console.error("Worker trap error:", error);
+                            }
+                            return Reflect.construct(target, args);
+                        }
+                    });
+                }
+                if (typeof window.SharedWorker === "function") {
+                    var OriginalSharedWorker = window.SharedWorker;
+                    window.SharedWorker = new Proxy(OriginalSharedWorker, {
+                        construct(target, args) {
+                            try {
+                                args[0] = window.urlMeta.rewrite(String(args[0]));
+                            } catch (error) {
+                                console.error("SharedWorker trap error:", error);
+                            }
+                            return Reflect.construct(target, args);
+                        }
+                    });
+                }
             })();
             (function () {
-                const isCloudflareBeacon = (node) =>
-                    node &&
-                    node.nodeType === 1 &&
-                    node.tagName === "SCRIPT" &&
-                    (node.hasAttribute("data-cf-beacon") ||
-                        (node.getAttribute("src") || "").indexOf("static.cloudflareinsights.com") !== -1);
-                const removeNode = (node) => {
+                if (!window.navigation || typeof window.navigation.addEventListener !== "function") {
+                    return;
+                }
+                const guardedNavigations = [];
+                window.navigation.addEventListener("navigate", (event) => {
                     try {
-                        node.remove();
-                    } catch (error) {
-                        console.warn("Failed to remove Cloudflare beacon:", error);
-                    }
-                };
-                document
-                    .querySelectorAll('script[data-cf-beacon], script[src*="cloudflareinsights"]')
-                    .forEach(removeNode);
-                new MutationObserver((mutations) => {
-                    for (const mutation of mutations) {
-                        for (const node of mutation.addedNodes) {
-                            if (isCloudflareBeacon(node)) {
-                                removeNode(node);
-                            }
+                        if (
+                            !event.cancelable ||
+                            event.downloadRequest ||
+                            event.navigationType === "form_submit"
+                        ) {
+                            return;
                         }
+                        const destination = new URL(event.destination.url);
+                        if (
+                            (destination.protocol !== "http:" && destination.protocol !== "https:") ||
+                            destination.href === window.location.href
+                        ) {
+                            return;
+                        }
+                        const tokenPrefix = config_token_prefix.endsWith("/")
+                            ? config_token_prefix
+                            : config_token_prefix + "/";
+                        if (
+                            destination.origin === window.location.origin &&
+                            destination.pathname.startsWith(tokenPrefix)
+                        ) {
+                            return;
+                        }
+                        const now = Date.now();
+                        while (guardedNavigations.length && now - guardedNavigations[0] > 10000) {
+                            guardedNavigations.shift();
+                        }
+                        event.preventDefault();
+                        if (guardedNavigations.length >= 4) {
+                            console.warn("[SiteProxy] navigation loop guard stopped a redirect");
+                            return;
+                        }
+                        guardedNavigations.push(now);
+                        window.___location.href = destination.href;
+                    } catch (error) {
+                        console.error("Navigation guard error:", error);
                     }
-                }).observe(document.documentElement, {
-                    childList: true,
-                    subtree: true
                 });
             })();
             (function () {
@@ -1097,7 +1245,17 @@
                                         const rewritten = rewriteAttributeValue(attribute, value);
                                         return descriptor.set.call(this, rewritten);
                                     },
-                                    get: descriptor.get,
+                                    get() {
+                                        const value = descriptor.get.call(this);
+                                        if (
+                                            typeof value === "string" &&
+                                            attribute !== "style" &&
+                                            attribute !== "srcset"
+                                        ) {
+                                            return window.urlMeta.unrewrite(value);
+                                        }
+                                        return value;
+                                    },
                                     configurable: true,
                                     enumerable: descriptor.enumerable
                                 });
@@ -1123,6 +1281,17 @@
                     };
                 }
                 var originalSetAttribute = Element.prototype.setAttribute;
+                var originalGetAttribute = Element.prototype.getAttribute;
+                Element.prototype.getAttribute = function (attribute) {
+                    const value = originalGetAttribute.call(this, attribute);
+                    if (
+                        typeof value === "string" &&
+                        observedAttributes.includes(String(attribute).toLowerCase())
+                    ) {
+                        return window.urlMeta.unrewrite(value);
+                    }
+                    return value;
+                };
                 Element.prototype.setAttribute = new Proxy(originalSetAttribute, {
                     apply(callback, thisArg, args) {
                         try {
@@ -1270,89 +1439,45 @@
                     }
                 }
                 if ("serviceWorker" in navigator) {
-                    console.log("[SiteProxy] Service worker supported, checking registrations");
-                    var serviceWorkerRegistrations;
+                    const serviceWorkerPrefix = config_token_prefix.endsWith("/")
+                        ? config_token_prefix
+                        : config_token_prefix + "/";
+                    const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=17";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
-                            serviceWorkerRegistrations = registrations;
-                            console.log("[SiteProxy] Number of registrations:", serviceWorkerRegistrations.length);
-                            var hasRegistration = serviceWorkerRegistrations.some(function (registration) {
-                                if (
-                                    registration.active &&
-                                    registration.active.scriptURL.includes("siteproxy_service_worker.js")
-                                ) {
-                                    console.log("!!! proxy service worker already registered.");
-                                    window.proxy_worker_registration = registration;
-                                    postCurrentLocation();
-                                    Promise.resolve()
-                                        .then(() => registration.update())
-                                        .catch((error) => {
-                                            console.warn("Failed to update proxy service worker registration:", error);
-                                        });
-                                    return true;
-                                }
-                                return false;
-                            });
-                            if (!hasRegistration) {
-                                if (window.proxy_worker_registration && window.proxy_worker_registration.active) {
+                            registrations.forEach(function (registration) {
+                                let registrationScope = "";
+                                try {
+                                    registrationScope = new URL(registration.scope).pathname;
+                                } catch (error) {
                                     return;
                                 }
-                                navigator.serviceWorker.getRegistrations().then(function (registrations) {
-                                    registrations.forEach(function (registration) {
-                                        let registrationScope;
-                                        try {
-                                            registrationScope = new URL(registration.scope).pathname;
-                                        } catch (error) {
-                                            console.warn("Invalid service worker scope:", registration.scope, error);
-                                            return;
-                                        }
-                                        if (
-                                            registrationScope === "/" &&
-                                            registration.active &&
-                                            registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !== -1
-                                        ) {
-                                            registration.unregister().catch((error) => {
-                                                console.warn("Failed to unregister root service worker:", error);
-                                            });
-                                        }
+                                const isProxyWorker =
+                                    registration.active &&
+                                    registration.active.scriptURL.indexOf("siteproxy_service_worker.js") !== -1;
+                                if (isProxyWorker && registrationScope !== serviceWorkerPrefix) {
+                                    registration.unregister().catch(function (error) {
+                                        console.warn("Failed to unregister stale proxy service worker:", error);
                                     });
-                                });
-                                const serviceWorkerPrefix = config_token_prefix.endsWith("/")
-                                    ? config_token_prefix
-                                    : config_token_prefix + "/";
-                                const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                                navigator.serviceWorker
-                                    .register(
-                                        serviceWorkerPath +
-                                            "?proxy_real_protocol=" +
-                                            encodeURIComponent(proxy_real_protocol) +
-                                            "&proxy_real_host=" +
-                                            encodeURIComponent(proxy_real_host) +
-                                            "&v=4"
-                                    )
-                                    .then(
-                                        function (registration) {
-                                            console.log(
-                                                "siteproxy_service_worker registration successful with scope: ",
-                                                registration.scope,
-                                                "protocol:",
-                                                proxy_real_protocol,
-                                                "host:",
-                                                proxy_real_host
-                                            );
-                                            window.proxy_worker_registration = registration;
-                                            postCurrentLocation();
-                                        },
-                                        function (error) {
-                                            console.error("siteproxy_service_worker registration failed: ", error);
-                                        }
-                                    );
+                                }
+                            });
+                            return navigator.serviceWorker.register(serviceWorkerUrl, {
+                                scope: serviceWorkerPrefix
+                            });
+                        })
+                        .then(function (registration) {
+                            window.proxy_worker_registration = registration;
+                            if (registration.waiting) {
+                                registration.waiting.postMessage({ type: "SKIP_WAITING" });
                             }
+                            postCurrentLocation();
                         })
                         .catch(function (error) {
-                            console.error("SW get reg error:", error);
+                            console.error("siteproxy_service_worker registration failed:", error);
                         });
+                    navigator.serviceWorker.addEventListener("controllerchange", postCurrentLocation);
                 }
             })();
             (function () {
@@ -1384,12 +1509,18 @@
                     console.log("[SiteProxy] clientCookieModify called with:", cookie);
                     const nameMatch = cookie.match(/^([^=]+)=/);
                     const cookieName = nameMatch ? nameMatch[1] : "";
-                    const isProxyCookie = cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol";
+                    const isProxyCookie = /^(?:proxy_real_|siteproxy_|__siteproxy_)/i.test(cookieName.trim());
+                    if (isProxyCookie) {
+                        return "";
+                    }
                     if (!isProxyCookie) {
                         proxyCookies.add(cookieName);
                     }
-                    const hasExpires = /Expires\s*=/i.test(cookie);
-                    const hasMaxAge = /Max-Age\s*=/i.test(cookie);
+                    const maxAgeMatch = cookie.match(/Max-Age\s*=\s*(-?\d+)/i);
+                    const expiresMatchOriginal = cookie.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
+                    const isDeletion =
+                        (maxAgeMatch && Number(maxAgeMatch[1]) <= 0) ||
+                        (expiresMatchOriginal && isExpired(expiresMatchOriginal[1]));
                     let rewritten = cookie.replace(/Domain\s*=\s*[^;]*?(;|$)/gi, "Domain=" + proxyHost + ";");
                     const pathMatch = cookie.match(/Path\s*=\s*([^;]*)(;|$)/i);
                     let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
@@ -1425,14 +1556,10 @@
                     }
                     if (!isProxyCookie) {
                         rewritten = rewritten.replace(/Max-Age\s*=\s*[^;]*?(;|$)/gi, "");
-                        const expiresMatch = rewritten.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
-                        if (expiresMatch) {
-                            const expiresValue = expiresMatch[1];
-                            if (!isExpired(expiresValue)) {
-                                rewritten = rewritten.replace(/Expires\s*=\s*([^;]*?)(;|$)/gi, "");
-                                rewritten += "; Max-Age=1800";
-                            }
-                        } else if (!hasExpires && !hasMaxAge) {
+                        rewritten = rewritten.replace(/Expires\s*=\s*([^;]*?)(;|$)/gi, "");
+                        if (isDeletion) {
+                            rewritten += "; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+                        } else {
                             rewritten += "; Max-Age=1800";
                         }
                     }
@@ -1478,6 +1605,9 @@
                         set: function (cookie) {
                             const rewritten = rewriteCookie(cookie);
                             console.log("[SiteProxy] cookie setter modified:", rewritten);
+                            if (!rewritten) {
+                                return;
+                            }
                             try {
                                 const result = originalCookieSetter.call(this, rewritten);
                                 removeRootPathCookies();
@@ -1491,16 +1621,32 @@
                         enumerable: cookieDescriptor.enumerable
                     });
                 }
-                document.cookie = "proxy_real_host=" + proxy_real_host + "; path=/; max-age=3600";
-                document.cookie = "proxy_real_protocol=" + proxy_real_protocol + "; path=/; max-age=3600";
             })();
             (function () {
                 function delay(milliseconds) {
                     return new Promise((resolve) => setTimeout(resolve, milliseconds));
                 }
                 window.delay = delay;
+                function readLocalStorage(key) {
+                    try {
+                        return typeof localStorage === "undefined"
+                            ? null
+                            : localStorage.getItem(key);
+                    } catch (error) {
+                        return null;
+                    }
+                }
+                function writeLocalStorage(key, value) {
+                    try {
+                        if (typeof localStorage !== "undefined") {
+                            localStorage.setItem(key, value);
+                        }
+                    } catch (error) {
+                        // Storage may be unavailable in sandboxed documents.
+                    }
+                }
                 function showTopBar() {
-                    var lastShown = localStorage ? localStorage.getItem("topBarLastShown") : null;
+                    var lastShown = readLocalStorage("topBarLastShown");
                     var now = new Date().getTime();
                     if (lastShown && now - parseInt(lastShown) < 86400000) {
                         return;
@@ -1530,89 +1676,13 @@
                     closeButton.onclick = function () {
                         topBar.style.display = "none";
                         document.body.style.marginTop = "0";
-                        if (localStorage) {
-                            localStorage.setItem("topBarLastShown", now.toString());
-                        }
+                        writeLocalStorage("topBarLastShown", now.toString());
                     };
                     topBar.innerHTML =
                         '!!! This is a SiteProxy proxied website, do not enter your personal information. Refer to: <a href="https://github.com/netptop/siteproxy" target="_blank" style="color: #ffffff; text-decoration: underline;">https://github.com/netptop/siteproxy</a> for details !!!';
                     topBar.appendChild(closeButton);
                     document.body.insertBefore(topBar, document.body.firstChild);
                     document.body.style.marginTop = topBar.offsetHeight + "px";
-                }
-                if (window.___location.pathname.includes("github.com")) {
-                    setTimeout(() => {
-                        var form = document.querySelector("form");
-                        if (form) {
-                            form.addEventListener("submit", function (event) {
-                                event.preventDefault();
-                                const formAction = event.target.action;
-                                const formMethod = event.target.method || "POST";
-                                const formData = new FormData(event.target);
-                                let headers = {};
-                                fetch(formAction, {
-                                    method: formMethod,
-                                    body: formData,
-                                    headers: headers
-                                })
-                                    .then((response) => {
-                                        window.location.href = response.url;
-                                    })
-                                    .catch((error) => {
-                                        console.error("Error in form submission fetch", error);
-                                    });
-                            });
-                        }
-                    }, 4000);
-                }
-                function restoreBingVisibility() {
-                    let observed = false;
-                    function checkVisibility() {
-                        if (observed) {
-                            return;
-                        }
-                        const href = window.___location.href;
-                        const isYouTube =
-                            href.includes("www.youtube.com/watch?v=") || href.includes("m.youtube.com/watch?v=");
-                        if (!isYouTube) {
-                            return;
-                        }
-                        if (window.history && window.history.state && window.history.state.ytRedirected) {
-                            const historyState = window.history.state;
-                            if (historyState.timestamp && Date.now() - historyState.timestamp < 2000) {
-                                return;
-                            }
-                            window.history.replaceState(
-                                {
-                                    ...historyState,
-                                    ytRedirected: false,
-                                    timestamp: undefined
-                                },
-                                "",
-                                window.___location.href
-                            );
-                            return;
-                        }
-                        if (window.history) {
-                            const newState = {
-                                ...window.history.state,
-                                ytRedirected: true,
-                                timestamp: Date.now()
-                            };
-                            window.history.replaceState(newState, "", window.___location.href);
-                        }
-                        observed = true;
-                        let redirectUrl = href
-                            .replace("www.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=")
-                            .replace("m.youtube.com/watch?v=", "www.netptop.com/youtube/watch/index.html?v=");
-                        window.___location.assign(redirectUrl);
-                    }
-                    const observer = new MutationObserver(checkVisibility);
-                    observer.observe(document.body, {
-                        childList: true,
-                        subtree: true
-                    });
-                    setInterval(checkVisibility, 2000);
                 }
                 window.addEventListener("load", () => {
                     const pathname = window.___location.pathname;
@@ -1629,30 +1699,9 @@
                         window.___location.href = href + "/";
                     }
                 });
-                if (typeof getHostFromProxyPrefixedURL === "function") {
-                    try {
-                        const host = getHostFromProxyPrefixedURL(window.___location.href);
-                        if (host && host.indexOf("bing.com") !== -1) {
-                            const restoreVisibility = () => {
-                                const content = document.getElementById("b_content");
-                                if (content && content.style.visibility === "hidden") {
-                                    content.style.visibility = "visible";
-                                }
-                            };
-                            document.addEventListener("DOMContentLoaded", restoreVisibility);
-                            window.addEventListener("load", restoreVisibility);
-                            setTimeout(restoreVisibility, 100);
-                            setTimeout(restoreVisibility, 500);
-                            setTimeout(restoreVisibility, 1500);
-                        }
-                    } catch (error) {
-                        console.warn("Failed to configure Bing visibility restoration:", error);
-                    }
-                }
                 document.addEventListener("DOMContentLoaded", () => {
                     traverseAndModifyNode(document.documentElement);
                     showTopBar();
-                    restoreBingVisibility();
                 });
                 window.siteproxyAttributeChanged = window.debouncedAttributeChanged;
                 window.removeProxyPrefix = (url) => window.urlMeta.unrewrite(url);

@@ -42,15 +42,11 @@ let decodeProxiedUrl = (input) => {
     return input;
 };
 self.addEventListener("message", (event) => {
-    if (event.data.type === "PROXY_CUR_LOCATION") {
-        if (
-            event.data.data.protocol !== "undefined" &&
-            event.data.data.host !== "undefined" &&
-            (event.data.data.protocol !== self.proxy_target_protocol || event.data.data.host !== self.proxy_target_host)
-        ) {
-            self.proxy_target_protocol = event.data.data.protocol;
-            self.proxy_target_host = event.data.data.host;
-        }
+    if (!event.data) {
+        return;
+    }
+    if (event.data.type === "SKIP_WAITING") {
+        self.skipWaiting();
     } else if (event.data.type === "PROXY_URL_HOST_MAP") {
         hostMap[event.data.data.pathname] = {
             real_protocol: event.data.data.real_protocol,
@@ -159,19 +155,29 @@ async function stripCspFromHtml(response) {
 }
 
 self.addEventListener("fetch", (event) => {
+    // Navigation requests are already fully described by their proxy URL.
+    // Do not call respondWith() for them; fetch(event.request) can itself be
+    // rejected for a mode:"navigate" request in some browsers.
+    if (event.request.mode === "navigate") {
+        return;
+    }
     event.respondWith(
         (async () => {
+            try {
             const requestUrl = new URL(event.request.url);
-            if (requestUrl.hostname === "static.cloudflareinsights.com") {
-                return new Response("", {
-                    status: 200,
-                    headers: {
-                        "content-type": "text/javascript"
-                    }
-                });
+            const tokenPrefix = config_token_prefix.endsWith("/")
+                ? config_token_prefix
+                : config_token_prefix + "/";
+            const alreadyProxied =
+                requestUrl.pathname.startsWith(tokenPrefix + "http/") ||
+                requestUrl.pathname.startsWith(tokenPrefix + "https/") ||
+                requestUrl.pathname.startsWith(tokenPrefix + "ws/") ||
+                requestUrl.pathname.startsWith(tokenPrefix + "wss/");
+            if (alreadyProxied) {
+                return await fetch(event.request);
             }
-            let targetProtocol = self.proxy_target_protocol || proxy_real_protocol;
-            let targetHost = self.proxy_target_host || proxy_real_host;
+            let targetProtocol = proxy_real_protocol;
+            let targetHost = proxy_real_host;
             let hostMatch = null;
             if (event.clientId) {
                 hostMatch = await self.clients.get(event.clientId);
@@ -191,6 +197,9 @@ self.addEventListener("fetch", (event) => {
                         targetHost = unproxiedReferer.host;
                     }
                 }
+            }
+            if (!targetProtocol || !targetHost) {
+                return await fetch(event.request);
             }
             let targetOrigin = targetProtocol + "://" + targetHost;
             let targetUrl = event.request.url;
@@ -221,8 +230,11 @@ self.addEventListener("fetch", (event) => {
                         headers.set("siteproxy-newreferer", targetOrigin);
                     }
                     if (!config_proxy_url.endsWith(targetHost)) {
+                        const targetPath = requestUrl.pathname.startsWith("/")
+                            ? requestUrl.pathname
+                            : "/" + requestUrl.pathname;
                         targetUrl =
-                            proxy_url_prefix + targetProtocol + "/" + targetHost + requestUrl.pathname + decodedSearch;
+                            proxy_url_prefix + targetProtocol + "/" + targetHost + targetPath + decodedSearch;
                     }
                 }
             }
@@ -250,18 +262,18 @@ self.addEventListener("fetch", (event) => {
                     requestInit.body = bodyBuffer;
                 }
                 const requestWithBody = new Request(targetUrl, requestInit);
-                return fetch(requestWithBody).then(decodeOversizedHeaders).then(stripCspFromHtml);
+                const response = await fetch(requestWithBody);
+                return stripCspFromHtml(await decodeOversizedHeaders(response));
             } else {
                 const requestNoBody = new Request(targetUrl, requestInit);
-                return fetch(requestNoBody).then((proxiedResponse) => {
-                    if (proxiedResponse.status === 404) {
-                        return new Promise((resolveDelayedResponse) =>
-                            setTimeout(() => resolveDelayedResponse(proxiedResponse), 3000)
-                        )
-                            .then(decodeOversizedHeaders)
-                            .then(stripCspFromHtml);
-                    }
-                    return decodeOversizedHeaders(proxiedResponse).then(stripCspFromHtml);
+                const response = await fetch(requestNoBody);
+                return stripCspFromHtml(await decodeOversizedHeaders(response));
+            }
+            } catch (error) {
+                console.warn("[SiteProxy] service worker upstream request failed:", error);
+                return new Response("Service Worker upstream request failed", {
+                    status: 502,
+                    headers: { "Content-Type": "text/plain; charset=utf-8" }
                 });
             }
         })()

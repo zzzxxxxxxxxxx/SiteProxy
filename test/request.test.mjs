@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { applyWorkerEnv } from "../src/config.mjs";
+import { proxyRequestMiddleware } from "../src/proxy/request.mjs";
+import { targetFromProxyReferer } from "../src/proxy/referer.mjs";
+
+const tokenPrefix = "/default/";
+const proxyPrefix = "https://proxy.example/default/";
+
+test("proxy Referers recover the target host without consuming the query", () => {
+    for (const query of ["?uwu", "?foo=bar", "?a=1&b=2", "?x=%2Fencoded#hash"]) {
+        assert.deepEqual(
+            targetFromProxyReferer(proxyPrefix + "https/vuejs.org" + query, proxyPrefix),
+            { protocol: "https", host: "vuejs.org" }
+        );
+    }
+});
+
+test("root subresources use the Referer target and preserve their own query", async () => {
+    const upstreamRequests = [];
+    for (const refererQuery of ["?uwu", "?foo=bar", "?a=1&b=2"]) {
+        const request = new Request(
+            "https://proxy.example/assets/index.js?v=123",
+            {
+                headers: {
+                    Referer: proxyPrefix + "https/vuejs.org" + refererQuery
+                }
+            }
+        );
+        applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                method: request.method,
+                extractedUrl: request.url,
+                header(name) {
+                    return request.headers.get(name);
+                }
+            }
+        };
+        await proxyRequestMiddleware(
+            context,
+            async () => {},
+            {
+                fetch: async (url) => {
+                    upstreamRequests.push(url);
+                    return new Response("asset", {
+                        headers: { "Content-Type": "application/javascript" }
+                    });
+                },
+                responseModification: async () => new Response("asset")
+            }
+        );
+    }
+
+    assert.deepEqual(upstreamRequests, [
+        "https://vuejs.org/assets/index.js?v=123",
+        "https://vuejs.org/assets/index.js?v=123",
+        "https://vuejs.org/assets/index.js?v=123"
+    ]);
+});
+
+test("large but valid Cookie headers are forwarded without rejection", async () => {
+    const url = "https://proxy.example/default/https/example.com/";
+    const cookie = "session=" + "x".repeat(8000);
+    const request = new Request(url, { headers: { Cookie: cookie } });
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let forwardedCookie = null;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async (_url, init) => {
+                forwardedCookie = init.headers.get("cookie");
+                return new Response("ok");
+            },
+            responseModification: async () => new Response("ok")
+        }
+    );
+    assert.equal(forwardedCookie, cookie);
+    assert.equal(context.res.status, 200);
+});
+
+test("Cookie overflow degrades to an anonymous upstream request and clears browser cookies", async () => {
+    const url = "https://proxy.example/default/https/example.com/";
+    const cookie =
+        "first=" +
+        "a".repeat(6800) +
+        "; second=" +
+        "b".repeat(6800) +
+        "; siteproxy_h_GAPS=" +
+        "c".repeat(400) +
+        "; proxy_real_host=example.com";
+    const request = new Request(url, { headers: { Cookie: cookie } });
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let forwardedCookie = "not-called";
+    let responseHeaders = null;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async (_url, init) => {
+                forwardedCookie = init.headers.get("cookie");
+                return new Response("ok");
+            },
+            responseModification: async ({ newResHeaders }) => {
+                responseHeaders = newResHeaders;
+                return new Response("ok");
+            }
+        }
+    );
+
+    assert.equal(forwardedCookie, null);
+    assert.equal(context.res.status, 200);
+    const setCookies = responseHeaders.getSetCookie();
+    assert.equal(
+        setCookies.filter((value) => value.startsWith("first=;")).length,
+        2
+    );
+    assert.equal(
+        setCookies.filter((value) => value.startsWith("second=;")).length,
+        2
+    );
+    assert.equal(
+        setCookies.filter((value) => value.startsWith("siteproxy_h_GAPS=;")).length,
+        2
+    );
+    assert.equal(
+        setCookies.filter((value) => value.startsWith("proxy_real_host=;")).length,
+        0
+    );
+    assert.ok(
+        setCookies.every((value) =>
+            value.includes("Path=/default/https/example.com/")
+        )
+    );
+});
+
+test("cross-origin subresources preserve the page Origin", async () => {
+    const request = new Request(
+        "https://proxy.example/default/https/cdn.example/playlist.m3u8",
+        {
+            headers: {
+                Origin: "https://proxy.example",
+                Referer:
+                    "https://proxy.example/default/https/www.twitch.tv/example-channel"
+            }
+        }
+    );
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let forwardedHeaders;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async (_url, init) => {
+                forwardedHeaders = init.headers;
+                return new Response("#EXTM3U\n", {
+                    headers: {
+                        "Content-Type": "application/vnd.apple.mpegurl"
+                    }
+                });
+            },
+            responseModification: async () => new Response("#EXTM3U\n")
+        }
+    );
+    assert.equal(forwardedHeaders.get("origin"), "https://www.twitch.tv");
+    assert.equal(
+        forwardedHeaders.get("referer"),
+        "https://www.twitch.tv/example-channel"
+    );
+});

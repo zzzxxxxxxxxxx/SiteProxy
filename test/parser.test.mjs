@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseProtocolHost } from "../src/proxy/cookies.mjs";
+import { parseProtocolHost, rewriteSetCookie, stripProxyCookies } from "../src/proxy/cookies.mjs";
+import { applyWorkerEnv } from "../src/config.mjs";
+import { normalizeProxyRequest } from "../src/proxy/normalize.mjs";
 
 test("parseProtocolHost accepts the canonical segment format", () => {
     assert.deepEqual(parseProtocolHost("https/example.com/path"), {
@@ -22,4 +24,115 @@ test("parseProtocolHost rejects malformed protocol separators", () => {
         protocol: undefined,
         host: undefined
     });
+});
+
+test("a bare root path is recovered without creating a double slash", async () => {
+    const request = new Request("http://localhost:5006/", {
+        headers: {
+            Cookie: "proxy_real_protocol=https; proxy_real_host=example.com"
+        }
+    });
+    applyWorkerEnv({ token_prefix: "/default/" }, request.url);
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            extractedUrl: request.url
+        },
+        redirect: () => {
+            throw new Error("unexpected redirect");
+        }
+    };
+    await normalizeProxyRequest(context, async () => {});
+    assert.equal(context.req.extractedUrl, "http://localhost:5006/default/https/example.com/");
+});
+
+test("root subresources are recovered from a Referer with any query", async () => {
+    for (const query of ["?uwu", "?foo=bar", "?a=1&b=2", "?x=%2Fencoded#hash"]) {
+        const request = new Request("http://localhost:5006/assets/index.js?v=123", {
+            headers: {
+                Referer:
+                    "http://localhost:5006/default/https/example.com" + query
+            }
+        });
+        applyWorkerEnv({ token_prefix: "/default/" }, request.url);
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                extractedUrl: request.url
+            },
+            redirect: () => {
+                throw new Error("unexpected redirect");
+            }
+        };
+        await normalizeProxyRequest(context, async () => {});
+        assert.equal(
+            context.req.extractedUrl,
+            "http://localhost:5006/default/https/example.com/assets/index.js?v=123"
+        );
+    }
+});
+
+test("target roots are canonicalized without dropping their query", async () => {
+    for (const query of ["?uwu", "?foo=bar", "?a=1&b=2", "?x=%2Fencoded"]) {
+        const request = new Request(
+            "http://localhost:5006/default/https/example.com" + query
+        );
+        applyWorkerEnv({ token_prefix: "/default/" }, request.url);
+        let redirectedTo = "";
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                extractedUrl: request.url
+            },
+            redirect(url) {
+                redirectedTo = url;
+                return new Response(null, { status: 302 });
+            }
+        };
+        await normalizeProxyRequest(context, async () => {});
+        assert.equal(
+            redirectedTo,
+            "http://localhost:5006/default/https/example.com/" + query
+        );
+    }
+});
+
+test("rewritten cookies preserve deletion and bound persistent lifetime", () => {
+    const persistent = rewriteSetCookie(
+        "session=abc; Path=/; Max-Age=86400; HttpOnly",
+        "proxy.example",
+        "/default/https/example.com/"
+    );
+    assert.match(persistent, /Max-Age=1800/);
+    assert.doesNotMatch(persistent, /86400/);
+
+    const deleted = rewriteSetCookie(
+        "session=; Path=/; Max-Age=0",
+        "proxy.example",
+        "/default/https/example.com/"
+    );
+    assert.match(deleted, /Max-Age=0/);
+    assert.match(deleted, /Expires=Thu, 01 Jan 1970/);
+});
+
+test("internal proxy preferences are never forwarded upstream", () => {
+    const cookie = stripProxyCookies(
+        "proxy_real_host=example.com; siteproxy_real_path=example.com|other.test; session=abc"
+    );
+    assert.equal(cookie, "session=abc");
+});
+
+test("__Host- cookies are path-scoped on the proxy and restored upstream", () => {
+    const rewritten = rewriteSetCookie(
+        "__Host-GAPS=value; Path=/; Secure; HttpOnly",
+        "proxy.example",
+        "/default/https/accounts.google.com/"
+    );
+    assert.match(rewritten, /^siteproxy_h_GAPS=value/);
+    assert.doesNotMatch(rewritten, /^__Host-/);
+    assert.match(rewritten, /Path=\/default\/https\/accounts\.google\.com\//);
+    assert.equal(stripProxyCookies(rewritten.split(";")[0] + "; session=abc"), "__Host-GAPS=value; session=abc");
 });

@@ -19,6 +19,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: gh release create "$GITHUB_REF_NAME" worker.js bundle.mjs --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --latest
+      - run: gh release create "$GITHUB_REF_NAME" worker.js workerd.capnp --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --latest
         env:
           GH_TOKEN: ${{ github.token }}
