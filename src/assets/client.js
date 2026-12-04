@@ -786,6 +786,9 @@
                         if (typeof value !== "function") {
                             return value;
                         }
+                        if ("prototype" in value) {
+                            return value;
+                        }
                         if (!boundWindowFunctions.has(property)) {
                             boundWindowFunctions.set(property, value.bind(target));
                         }

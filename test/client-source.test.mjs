@@ -61,6 +61,13 @@ test("rewritten window references can access the proxied window", () => {
     );
 });
 
+test("window constructors keep their prototypes while methods remain bound", () => {
+    assert.match(
+        clientSource,
+        /if \(typeof value !== "function"\) \{\s*return value;\s*\}\s*if \("prototype" in value\) \{\s*return value;\s*\}/
+    );
+});
+
 test("top bar storage access tolerates sandboxed documents", () => {
     assert.match(clientSource, /function readLocalStorage\(key\)/);
     assert.match(clientSource, /typeof localStorage === "undefined"/);
