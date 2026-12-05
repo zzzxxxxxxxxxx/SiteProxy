@@ -97,6 +97,42 @@ test("large but valid Cookie headers are forwarded without rejection", async () 
     assert.equal(context.res.status, 200);
 });
 
+test("Cloudflare RUM reports are acknowledged without reaching the upstream", async () => {
+    const request = new Request(
+        "https://proxy.example/default/https/soundcloud.com/cdn-cgi/rum",
+        {
+            method: "POST",
+            body: "{}"
+        }
+    );
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let fetchCalled = false;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async () => {
+                fetchCalled = true;
+                return new Response("unexpected");
+            }
+        }
+    );
+    assert.equal(fetchCalled, false);
+    assert.equal(context.res.status, 204);
+    assert.equal(await context.res.text(), "");
+});
+
 test("Cookie overflow degrades to an anonymous upstream request and clears browser cookies", async () => {
     const url = "https://proxy.example/default/https/example.com/";
     const cookie =

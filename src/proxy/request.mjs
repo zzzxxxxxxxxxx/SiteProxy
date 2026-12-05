@@ -21,6 +21,7 @@ import { UNSAFE_RESPONSE_HEADERS } from "./headers.mjs";
 import { targetFromProxyReferer } from "./referer.mjs";
 
 const MAX_FORWARD_COOKIE_BYTES = 12 * 1024;
+const CLOUDFLARE_RUM_PATH = "/cdn-cgi/rum";
 
 // Build the proxy-scoped cookie path used by response Set-Cookie and overflow
 // cleanup, so both paths stay identical.
@@ -41,6 +42,15 @@ function sameSiteHostname(hostname) {
     const suffix = labels.slice(-2).join(".");
     return twoLevelSuffixes.has(suffix) ? labels.slice(-3).join(".") : suffix;
 }
+
+function isCloudflareRumRequest(targetUrl) {
+    try {
+        return new URL(targetUrl).pathname === CLOUDFLARE_RUM_PATH;
+    } catch {
+        return false;
+    }
+}
+
 function isInternalCookieName(cookieName) {
     return /^(?:proxy_real_|siteproxy_|__siteproxy_)/i.test(String(cookieName || "").trim());
 }
@@ -154,6 +164,15 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             return;
         }
         throw error;
+    }
+    // Cloudflare Web Analytics posts telemetry to /cdn-cgi/rum on the target
+    // origin. Proxying it only produces target-site 404s and leaks page activity,
+    // so acknowledge it locally as a successful no-content report.
+    if (isCloudflareRumRequest(targetUrl)) {
+        context.res = new Response(null, {
+            status: 204
+        });
+        return;
     }
     // Forward CORS preflight directly; no body rewriting is needed.
     if (context.req.method === "OPTIONS") {
