@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=22"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=23"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -97,11 +97,17 @@ test("srcset values are mapped per candidate", () => {
     assert.match(clientSource, /const mapSrcset = \(srcset, mapper\)/);
     assert.match(
         clientSource,
-        /return mapSrcset\(value, window\.urlMeta\.unrewrite\)/
+        /const rewriteSrcset = \(srcset\) =>\s*mapSrcset\(srcset, \(candidate\) => window\.urlMeta\.rewrite\(candidate\)\)/
     );
     assert.match(
         clientSource,
-        /return mapSrcset\(String\(value\), window\.urlMeta\.rewrite\)/
+        /const unrewriteSrcset = \(srcset\) =>\s*mapSrcset\(srcset, \(candidate\) => window\.urlMeta\.unrewrite\(candidate\)\)/
+    );
+    assert.match(clientSource, /return rewriteSrcset\(String\(value\)\)/);
+    assert.match(clientSource, /return unrewriteSrcset\(value\)/);
+    assert.doesNotMatch(
+        clientSource,
+        /mapSrcset\([^\n]+, window\.urlMeta\.(?:rewrite|unrewrite)\)/
     );
 });
 

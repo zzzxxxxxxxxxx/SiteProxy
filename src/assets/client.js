@@ -1197,6 +1197,10 @@
                     }
                     return result;
                 };
+                const rewriteSrcset = (srcset) =>
+                    mapSrcset(srcset, (candidate) => window.urlMeta.rewrite(candidate));
+                const unrewriteSrcset = (srcset) =>
+                    mapSrcset(srcset, (candidate) => window.urlMeta.unrewrite(candidate));
                 const rewriteAttributeValue = (name, value) => {
                     const lowerName = String(name).toLowerCase();
                     if (lowerName === "style") {
@@ -1209,7 +1213,7 @@
                     if (srcsetAttributes.indexOf(lowerName) === -1) {
                         return window.urlMeta.rewrite(value);
                     }
-                    return mapSrcset(String(value), window.urlMeta.rewrite);
+                    return rewriteSrcset(String(value));
                 };
                 (function () {
                     const urlAttributes = [
@@ -1257,7 +1261,7 @@
                                             typeof value === "string" &&
                                             srcsetAttributes.indexOf(attribute) !== -1
                                         ) {
-                                            return mapSrcset(value, window.urlMeta.unrewrite);
+                                            return unrewriteSrcset(value);
                                         }
                                         if (
                                             typeof value === "string" &&
@@ -1303,7 +1307,7 @@
                         lowerAttribute !== "style"
                     ) {
                         if (srcsetAttributes.indexOf(lowerAttribute) !== -1) {
-                            return mapSrcset(value, window.urlMeta.unrewrite);
+                            return unrewriteSrcset(value);
                         }
                         const wasProxyUrl = value.startsWith(proxy_url_prefix);
                         const unrewritten = window.urlMeta.unrewrite(value);
@@ -1482,7 +1486,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=22";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=23";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
