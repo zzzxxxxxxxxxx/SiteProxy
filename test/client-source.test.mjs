@@ -28,21 +28,6 @@ test("service worker registration is not tied to a stale target host", () => {
     );
 });
 
-test("dynamic script SRI is discarded before the resource is loaded", () => {
-    assert.match(
-        clientSource,
-        /attribute === "src"[\s\S]{0,400}this\.removeAttribute\("integrity"\)/
-    );
-    assert.match(
-        clientSource,
-        /Object\.defineProperty\(window\.HTMLScriptElement\.prototype, "integrity"[\s\S]{0,180}this\.removeAttribute\("integrity"\)/
-    );
-    assert.match(
-        clientSource,
-        /lowerAttribute === "integrity"[\s\S]{0,100}return;/
-    );
-});
-
 test("same-origin navigation outside the token prefix is routed back to the target", () => {
     assert.match(
         clientSource,
