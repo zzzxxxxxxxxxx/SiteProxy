@@ -230,7 +230,7 @@ async function buildProxyResponse(
         activeConfig.proxy_url +
         "';\n    config_token_prefix = '" +
         activeConfig.token_prefix +
-        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=17\"></script>";
+        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=18\"></script>";
     let tokenPrefix = activeConfig.token_prefix;
     const responseDest = (req.raw.headers.get("sec-fetch-dest") || "").toLowerCase();
     const responseContentType = (proxyResponse.headers.get("content-type") || "").toLowerCase();

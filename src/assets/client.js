@@ -1466,7 +1466,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=17";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=18";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {

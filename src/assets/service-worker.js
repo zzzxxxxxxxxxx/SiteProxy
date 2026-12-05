@@ -165,6 +165,21 @@ self.addEventListener("fetch", (event) => {
         (async () => {
             try {
             const requestUrl = new URL(event.request.url);
+            // Cloudflare reserves /cdn-cgi/speculation and may return 404 before
+            // the request reaches the Worker. Answer in the controlling service
+            // worker so prefetching is disabled without a network round trip.
+            if (
+                requestUrl.pathname === "/cdn-cgi/speculation" ||
+                requestUrl.pathname.endsWith("/cdn-cgi/speculation")
+            ) {
+                return new Response('{"prefetch":[],"prerender":[]}', {
+                    status: 200,
+                    headers: {
+                        "Content-Type": "application/speculationrules+json",
+                        "Cache-Control": "no-store"
+                    }
+                });
+            }
             const tokenPrefix = config_token_prefix.endsWith("/")
                 ? config_token_prefix
                 : config_token_prefix + "/";
