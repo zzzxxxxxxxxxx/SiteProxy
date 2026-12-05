@@ -22,7 +22,6 @@ import { targetFromProxyReferer } from "./referer.mjs";
 
 const MAX_FORWARD_COOKIE_BYTES = 12 * 1024;
 const CLOUDFLARE_RUM_PATH = "/cdn-cgi/rum";
-const CLOUDFLARE_SPECULATION_PATH = "/cdn-cgi/speculation";
 
 // Build the proxy-scoped cookie path used by response Set-Cookie and overflow
 // cleanup, so both paths stay identical.
@@ -47,14 +46,6 @@ function sameSiteHostname(hostname) {
 function isCloudflareRumRequest(targetUrl) {
     try {
         return new URL(targetUrl).pathname === CLOUDFLARE_RUM_PATH;
-    } catch {
-        return false;
-    }
-}
-
-function isCloudflareSpeculationRequest(targetUrl) {
-    try {
-        return new URL(targetUrl).pathname === CLOUDFLARE_SPECULATION_PATH;
     } catch {
         return false;
     }
@@ -173,19 +164,6 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             return;
         }
         throw error;
-    }
-    // Cloudflare may also treat /cdn-cgi/speculation differently for Worker
-    // subrequests than for browser requests. Return a valid empty rule set so
-    // speculative prefetching stays disabled without producing repeated 404s.
-    if (isCloudflareSpeculationRequest(targetUrl)) {
-        context.res = new Response('{"prefetch":[],"prerender":[]}', {
-            status: 200,
-            headers: {
-                "Content-Type": "application/speculationrules+json",
-                "Cache-Control": "no-store"
-            }
-        });
-        return;
     }
     // Cloudflare Web Analytics posts telemetry to /cdn-cgi/rum on the target
     // origin. Proxying it only produces target-site 404s and leaks page activity,

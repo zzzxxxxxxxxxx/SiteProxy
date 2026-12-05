@@ -133,39 +133,6 @@ test("Cloudflare RUM reports are acknowledged without reaching the upstream", as
     assert.equal(await context.res.text(), "");
 });
 
-test("Cloudflare speculation requests return an empty local rule set", async () => {
-    const request = new Request(
-        "https://proxy.example/default/https/soundcloud.com/cdn-cgi/speculation"
-    );
-    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
-    let fetchCalled = false;
-    const context = {
-        req: {
-            url: request.url,
-            raw: request,
-            method: request.method,
-            extractedUrl: request.url,
-            header(name) {
-                return request.headers.get(name);
-            }
-        }
-    };
-    await proxyRequestMiddleware(
-        context,
-        async () => {},
-        {
-            fetch: async () => {
-                fetchCalled = true;
-                return new Response("unexpected");
-            }
-        }
-    );
-    assert.equal(fetchCalled, false);
-    assert.equal(context.res.status, 200);
-    assert.equal(context.res.headers.get("content-type"), "application/speculationrules+json");
-    assert.deepEqual(await context.res.json(), { prefetch: [], prerender: [] });
-});
-
 test("Cookie overflow degrades to an anonymous upstream request and clears browser cookies", async () => {
     const url = "https://proxy.example/default/https/example.com/";
     const cookie =

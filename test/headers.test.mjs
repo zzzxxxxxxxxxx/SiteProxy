@@ -12,7 +12,6 @@ test("target-issued origin policy and transport headers are removed", () => {
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
         "Clear-Site-Data": '"cookies"',
         "Link": "<https://cdn.example/app.js>; rel=preload",
-        "Speculation-Rules": '"/cdn-cgi/speculation"',
         "Content-Type": "text/html"
     });
     sanitizeResponseHeaders(headers);
@@ -20,7 +19,6 @@ test("target-issued origin policy and transport headers are removed", () => {
     assert.equal(headers.has("strict-transport-security"), false);
     assert.equal(headers.has("clear-site-data"), false);
     assert.equal(headers.has("link"), false);
-    assert.equal(headers.has("speculation-rules"), false);
     assert.equal(headers.get("content-type"), "text/html");
 });
 

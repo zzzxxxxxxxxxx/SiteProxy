@@ -15,7 +15,6 @@ export const UNSAFE_RESPONSE_HEADERS = [
     "strict-transport-security",
     "clear-site-data",
     "link",
-    "speculation-rules",
     "report-to",
     "reporting-endpoints",
     "nel",
