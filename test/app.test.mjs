@@ -25,7 +25,7 @@ test("token homepage and client script are served", async () => {
 
 test("service worker uses a target-independent cache version", async () => {
     const worker = await appFetch(
-        new Request("http://localhost/default/siteproxy_service_worker.js?v=23")
+        new Request("http://localhost/default/siteproxy_service_worker.js?v=24")
     );
     assert.equal(worker.status, 200);
     const source = await worker.text();

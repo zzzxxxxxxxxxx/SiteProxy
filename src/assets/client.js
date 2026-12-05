@@ -1333,23 +1333,31 @@
                 };
                 Element.prototype.setAttribute = new Proxy(originalSetAttribute, {
                     apply(callback, thisArg, args) {
-                        try {
-                            let [attribute, value] = args;
-                            if (observedAttributes.includes(attribute) && value) {
-                                value = rewriteAttributeValue(attribute, value);
-                                if (
-                                    thisArg.tagName &&
-                                    thisArg.tagName.toLowerCase() === "script" &&
-                                    thisArg.hasAttribute("integrity")
-                                ) {
-                                    thisArg.removeAttribute("integrity");
-                                }
+                        const attribute = args[0];
+                        const attributeName = String(attribute).toLowerCase();
+                        let value = args[1];
+                        if (observedAttributes.includes(attributeName) && value) {
+                            try {
+                                value = rewriteAttributeValue(attributeName, value);
+                            } catch (error) {
+                                console.error("setAttribute rewrite error:", error);
                             }
-                            args[1] = value;
+                            if (
+                                thisArg.tagName &&
+                                thisArg.tagName.toLowerCase() === "script" &&
+                                thisArg.hasAttribute("integrity")
+                            ) {
+                                thisArg.removeAttribute("integrity");
+                            }
+                        }
+                        args[1] = value;
+                        try {
                             return Reflect.apply(callback, thisArg, args);
                         } catch (error) {
-                            console.error("setAttribute trap error:", error);
-                            return originalSetAttribute.call(thisArg, attr, value);
+                            if (error && error.name === "InvalidCharacterError") {
+                                return;
+                            }
+                            throw error;
                         }
                     }
                 });
@@ -1486,7 +1494,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=23";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=24";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {

@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=23"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=24"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -109,6 +109,19 @@ test("srcset values are mapped per candidate", () => {
         clientSource,
         /mapSrcset\([^\n]+, window\.urlMeta\.(?:rewrite|unrewrite)\)/
     );
+});
+
+test("setAttribute ignores malformed native attribute names", () => {
+    assert.match(
+        clientSource,
+        /const attributeName = String\(attribute\)\.toLowerCase\(\)/
+    );
+    assert.match(
+        clientSource,
+        /if \(error && error\.name === "InvalidCharacterError"\) \{\s*return;\s*\}/
+    );
+    assert.doesNotMatch(clientSource, /setAttribute trap error/);
+    assert.doesNotMatch(clientSource, /originalSetAttribute\.call\(thisArg, attr, value\)/);
 });
 
 test("the injected client contains no site-specific behavior patches", () => {
