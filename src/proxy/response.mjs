@@ -112,6 +112,17 @@ function isUtf8Charset(charset) {
     return !normalized || normalized === "utf-8" || normalized === "utf8" || normalized === "us-ascii";
 }
 
+function parseMediaTypes(contentType) {
+    return String(contentType || "")
+        .split(",")
+        .map((value) => value.split(";")[0].trim().toLowerCase())
+        .filter(Boolean);
+}
+
+function isJsonMediaType(mediaType) {
+    return mediaType === "application/json" || mediaType === "text/json" || mediaType.endsWith("+json");
+}
+
 function concatChunks(chunks, totalLength) {
     const result = new Uint8Array(totalLength);
     let offset = 0;
@@ -367,9 +378,18 @@ async function rewriteResponseBody(
     let proxyRealHost = req.proxy_real_host;
     let contentEncoding = proxyResponse.headers.get("content-encoding");
     let contentType = proxyResponse.headers.get("content-type") || "";
-    let isHtml = /(?:text\/html|application\/xhtml\+xml)/i.test(contentType);
-    let isJavaScript = /^(application|text)\/(x-)?(javascript|ecmascript)/i.test(contentType);
-    let isCss = /^text\/css/i.test(contentType);
+    let mediaTypes = parseMediaTypes(contentType);
+    // Duplicate or combined Content-Type values are malformed, but do occur.
+    // Never treat a response as markup or script when any advertised type is
+    // JSON; prepending JavaScript would corrupt data consumed by JSON.parse().
+    let isJson = mediaTypes.some(isJsonMediaType);
+    let isHtml = !isJson && mediaTypes.some((type) => type === "text/html" || type === "application/xhtml+xml");
+    let isJavaScript =
+        !isJson &&
+        mediaTypes.some((type) =>
+            /^(?:application|text)\/(?:x-)?(?:javascript|ecmascript)$/.test(type)
+        );
+    let isCss = !isJson && mediaTypes.includes("text/css");
     let targetUrl = req.proxy_target_url || proxyResponse.url;
     let targetPath = "";
     try {

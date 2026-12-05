@@ -62,6 +62,28 @@ test("legacy charset bodies are passed through instead of being relabelled", asy
     assert.match(response.headers.get("content-type"), /shift_jis/);
 });
 
+test("combined MIME types containing JSON are not rewritten as JavaScript", async () => {
+    const original = '{"CookieSPAEnabled":true}';
+    const upstream = new Response(original, {
+        status: 200,
+        headers: {
+            "Content-Type": "application/x-javascript, application/json, application/json"
+        }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://cdn.example/consent.json"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.equal(body, original);
+    assert.doesNotMatch(body, /if\(typeof self/);
+});
+
 test("rewritten UTF-8 HTML is labelled correctly after decompression", async () => {
     const upstream = new Response('<html><head></head><body><a href="https://example.com/next">next</a></body></html>', {
         status: 200,
