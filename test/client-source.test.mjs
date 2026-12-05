@@ -81,6 +81,10 @@ test("URL attributes read back as target URLs rather than proxy URLs", () => {
     );
     assert.match(
         clientSource,
+        /if \(wasProxyUrl\) \{\s*try \{\s*const targetUrl = new URL\(unrewritten\)[\s\S]*?return \(\s*targetUrl\.pathname \+/
+    );
+    assert.match(
+        clientSource,
         /if \(!\/\^\[a-z\]\[a-z0-9\+\.\-\]\*:\/i\.test\(input\)\) \{\s*return input;\s*\}/
     );
     assert.match(

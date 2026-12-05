@@ -1287,11 +1287,31 @@
                 var originalGetAttribute = Element.prototype.getAttribute;
                 Element.prototype.getAttribute = function (attribute) {
                     const value = originalGetAttribute.call(this, attribute);
+                    const lowerAttribute = String(attribute).toLowerCase();
                     if (
                         typeof value === "string" &&
-                        observedAttributes.includes(String(attribute).toLowerCase())
+                        observedAttributes.includes(lowerAttribute) &&
+                        lowerAttribute !== "style"
                     ) {
-                        return window.urlMeta.unrewrite(value);
+                        const wasProxyUrl = value.startsWith(proxy_url_prefix);
+                        const unrewritten = window.urlMeta.unrewrite(value);
+                        if (wasProxyUrl) {
+                            try {
+                                const targetUrl = new URL(unrewritten);
+                                const targetOrigin =
+                                    proxy_real_protocol + "://" + proxy_real_host;
+                                if (targetUrl.origin === targetOrigin) {
+                                    return (
+                                        targetUrl.pathname +
+                                        targetUrl.search +
+                                        targetUrl.hash
+                                    );
+                                }
+                            } catch {
+                                // Preserve the unrewritten value for non-URL attributes.
+                            }
+                        }
+                        return unrewritten;
                     }
                     return value;
                 };
