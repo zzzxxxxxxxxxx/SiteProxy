@@ -1162,19 +1162,7 @@
                         (fullMatch, quote, url) => "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")"
                     );
                 const srcsetAttributes = ["srcset", "imagesrcset"];
-                const rewriteAttributeValue = (name, value) => {
-                    const lowerName = String(name).toLowerCase();
-                    if (lowerName === "style") {
-                        if (typeof value === "string") {
-                            return rewriteStyleUrl(value);
-                        } else {
-                            return value;
-                        }
-                    }
-                    if (srcsetAttributes.indexOf(lowerName) === -1) {
-                        return window.urlMeta.rewrite(value);
-                    }
-                    const srcset = String(value);
+                const mapSrcset = (srcset, mapper) => {
                     const isBlank = (value) => value.trim() === "";
                     let result = "";
                     let index = 0;
@@ -1197,7 +1185,7 @@
                             candidate = candidate.slice(0, -1);
                             trailingCommas += ",";
                         }
-                        result += window.urlMeta.rewrite(candidate) + trailingCommas;
+                        result += mapper(candidate) + trailingCommas;
                         if (trailingCommas) {
                             continue;
                         }
@@ -1209,6 +1197,20 @@
                     }
                     return result;
                 };
+                const rewriteAttributeValue = (name, value) => {
+                    const lowerName = String(name).toLowerCase();
+                    if (lowerName === "style") {
+                        if (typeof value === "string") {
+                            return rewriteStyleUrl(value);
+                        } else {
+                            return value;
+                        }
+                    }
+                    if (srcsetAttributes.indexOf(lowerName) === -1) {
+                        return window.urlMeta.rewrite(value);
+                    }
+                    return mapSrcset(String(value), window.urlMeta.rewrite);
+                };
                 (function () {
                     const urlAttributes = [
                         "src",
@@ -1218,6 +1220,7 @@
                         "data",
                         "cite",
                         "srcset",
+                        "imagesrcset",
                         "data-src",
                         "manifest",
                         "style"
@@ -1250,6 +1253,12 @@
                                     },
                                     get() {
                                         const value = descriptor.get.call(this);
+                                        if (
+                                            typeof value === "string" &&
+                                            srcsetAttributes.indexOf(attribute) !== -1
+                                        ) {
+                                            return mapSrcset(value, window.urlMeta.unrewrite);
+                                        }
                                         if (
                                             typeof value === "string" &&
                                             attribute !== "style" &&
@@ -1293,6 +1302,9 @@
                         observedAttributes.includes(lowerAttribute) &&
                         lowerAttribute !== "style"
                     ) {
+                        if (srcsetAttributes.indexOf(lowerAttribute) !== -1) {
+                            return mapSrcset(value, window.urlMeta.unrewrite);
+                        }
                         const wasProxyUrl = value.startsWith(proxy_url_prefix);
                         const unrewritten = window.urlMeta.unrewrite(value);
                         if (wasProxyUrl) {
@@ -1470,7 +1482,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=19";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=22";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {

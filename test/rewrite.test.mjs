@@ -147,6 +147,26 @@ test("relative asset URLs resolve against the target document path", () => {
     );
 });
 
+test("srcset candidates are proxied independently", () => {
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        proxy_real_host: "www.reddit.com",
+        body: '<img srcset="https://preview.redd.it/a.jpeg?width=320 320w, https://preview.redd.it/a.jpeg?width=640 640w">'
+    });
+    assert.match(
+        output,
+        /https:\/\/proxy\.example\/default\/https\/preview\.redd\.it\/a\.jpeg\?width=320 320w/
+    );
+    assert.match(
+        output,
+        /https:\/\/proxy\.example\/default\/https\/preview\.redd\.it\/a\.jpeg\?width=640 640w/
+    );
+    assert.equal(
+        output.match(/https:\/\/proxy\.example\/default\//g)?.length,
+        2
+    );
+});
+
 test("inline SVG XML namespaces are not treated as navigable URLs", () => {
     const output = rewriteInlineScript({
         ...rewriteOptions,
