@@ -54,7 +54,7 @@ test("document.defaultView exposes the proxied location", () => {
     );
 });
 
-test("rewritten window references can access the proxied window", () => {
+test("router history fallbacks can access the proxied window", () => {
     assert.match(
         clientSource,
         /Object\.defineProperty\(window, "___window", \{\s*value: proxiedWindow,/

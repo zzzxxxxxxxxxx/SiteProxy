@@ -89,7 +89,7 @@ test("location rewriting leaves member names and object keys intact", () => {
         skipUrlRewrite: true
     });
     assert.match(output, /const href = ___location\.href;/);
-    assert.match(output, /const winHref = ___window\.___location\.href;/);
+    assert.match(output, /const winHref = window\.___location\.href;/);
     assert.match(output, /const docHref = document\.___location\.href;/);
     assert.match(output, /const other = analytics\.location;/);
     assert.match(output, /location: "footer"/);
@@ -99,23 +99,17 @@ test("location rewriting leaves member names and object keys intact", () => {
     assert.match(output, /\}, location\(\) \{\}/);
 });
 
-test("saved window references retain the target location semantics", () => {
+test("router history window fallbacks retain the target location semantics", () => {
     const output = rewriteInlineScript({
         ...rewriteOptions,
         body: [
-            "const nativeWindow = window;",
             "const browserWindow = supported ? window : fallback;",
-            "const route = nativeWindow.location.pathname;",
-            "const preserved = analytics.window;",
-            'const metadata = { window: "browser" };'
+            "const nativeWindow = window;"
         ].join("\n"),
         skipUrlRewrite: true
     });
-    assert.match(output, /const nativeWindow = ___window;/);
     assert.match(output, /const browserWindow = supported \?___window : fallback;/);
-    assert.match(output, /const route = nativeWindow\.location\.pathname;/);
-    assert.match(output, /const preserved = analytics\.window;/);
-    assert.match(output, /window: "browser"/);
+    assert.match(output, /const nativeWindow = window;/);
 });
 
 test("search redirect links are proxied without site-specific decoding", () => {

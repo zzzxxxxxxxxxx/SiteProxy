@@ -229,7 +229,7 @@ var identifierReplacements = [
         replacement: "document.___requestStorageAccessFor"
     },
     {
-        regex: /(?<![.$\w-])\bwindow(?![-\w])(?!\s*[:(])|(?<=\?)\s*\bwindow(?=\s*:)/,
+        regex: /(?<=\?)\s*\bwindow(?=\s*:)/,
         replacement: "___window"
     }
 ];

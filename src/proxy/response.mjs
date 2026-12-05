@@ -16,7 +16,7 @@ import {
     rewriteHlsManifest
 } from "../rewrite/manifest.mjs";
 
-const MAX_REWRITE_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_REWRITE_BODY_BYTES = 16 * 1024 * 1024;
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 var locationGuardSnippet =
     "if(typeof self!=='undefined'&&typeof self.___location==='undefined'){try{self.___location=self.location}catch(e){}}\n";
