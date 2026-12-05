@@ -21,10 +21,25 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=18"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=19"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
+    );
+});
+
+test("dynamic script SRI is discarded before the resource is loaded", () => {
+    assert.match(
+        clientSource,
+        /attribute === "src"[\s\S]{0,400}this\.removeAttribute\("integrity"\)/
+    );
+    assert.match(
+        clientSource,
+        /Object\.defineProperty\(window\.HTMLScriptElement\.prototype, "integrity"[\s\S]{0,180}this\.removeAttribute\("integrity"\)/
+    );
+    assert.match(
+        clientSource,
+        /lowerAttribute === "integrity"[\s\S]{0,100}return;/
     );
 });
 

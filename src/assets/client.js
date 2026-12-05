@@ -1245,6 +1245,13 @@
                             if (descriptor && descriptor.set) {
                                 Object.defineProperty(prototype, attribute, {
                                     set(value) {
+                                        if (
+                                            attribute === "src" &&
+                                            this.tagName &&
+                                            this.tagName.toLowerCase() === "script"
+                                        ) {
+                                            this.removeAttribute("integrity");
+                                        }
                                         const rewritten = rewriteAttributeValue(attribute, value);
                                         return descriptor.set.call(this, rewritten);
                                     },
@@ -1285,6 +1292,25 @@
                 }
                 var originalSetAttribute = Element.prototype.setAttribute;
                 var originalGetAttribute = Element.prototype.getAttribute;
+                var scriptIntegrityDescriptor = window.HTMLScriptElement
+                    ? Object.getOwnPropertyDescriptor(window.HTMLScriptElement.prototype, "integrity")
+                    : null;
+                if (
+                    scriptIntegrityDescriptor &&
+                    scriptIntegrityDescriptor.set &&
+                    scriptIntegrityDescriptor.configurable
+                ) {
+                    Object.defineProperty(window.HTMLScriptElement.prototype, "integrity", {
+                        set() {
+                            this.removeAttribute("integrity");
+                        },
+                        get() {
+                            return scriptIntegrityDescriptor.get.call(this);
+                        },
+                        configurable: true,
+                        enumerable: scriptIntegrityDescriptor.enumerable
+                    });
+                }
                 Element.prototype.getAttribute = function (attribute) {
                     const value = originalGetAttribute.call(this, attribute);
                     const lowerAttribute = String(attribute).toLowerCase();
@@ -1319,9 +1345,25 @@
                     apply(callback, thisArg, args) {
                         try {
                             let [attribute, value] = args;
+                            const lowerAttribute = String(attribute).toLowerCase();
+                            if (
+                                thisArg.tagName &&
+                                thisArg.tagName.toLowerCase() === "script"
+                            ) {
+                                if (lowerAttribute === "integrity") {
+                                    return;
+                                }
+                                if (lowerAttribute === "src") {
+                                    thisArg.removeAttribute("integrity");
+                                }
+                            }
                             if (observedAttributes.includes(attribute) && value) {
                                 value = rewriteAttributeValue(attribute, value);
-                                if (thisArg.tagName.toLowerCase() === "script" && thisArg.hasAttribute("integrity")) {
+                                if (
+                                    thisArg.tagName &&
+                                    thisArg.tagName.toLowerCase() === "script" &&
+                                    thisArg.hasAttribute("integrity")
+                                ) {
                                     thisArg.removeAttribute("integrity");
                                 }
                             }
@@ -1466,7 +1508,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=18";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=19";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
