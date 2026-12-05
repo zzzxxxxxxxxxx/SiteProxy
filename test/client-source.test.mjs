@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=24"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=25"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -32,6 +32,21 @@ test("same-origin navigation outside the token prefix is routed back to the targ
     assert.match(
         clientSource,
         /destination\.origin === window\.location\.origin &&\s*destination\.pathname\.startsWith\(tokenPrefix\)/
+    );
+});
+
+test("non-user replace navigation stays an in-page history update", () => {
+    assert.match(
+        clientSource,
+        /!event\.userInitiated &&\s*!event\.sourceElement &&\s*\(event\.destination\.sameDocument \|\| event\.navigationType === "replace"\)/
+    );
+    assert.match(
+        clientSource,
+        /History\.prototype\.___replaceState/
+    );
+    assert.match(
+        clientSource,
+        /historyMethod\.call\(window\.history, window\.history\.state, "", rewritten\)/
     );
 });
 

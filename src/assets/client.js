@@ -1103,6 +1103,26 @@
                             return;
                         }
                         const destination = new URL(event.destination.url);
+                        const keepAsHistoryUpdate =
+                            !event.userInitiated &&
+                            !event.sourceElement &&
+                            (event.destination.sameDocument || event.navigationType === "replace");
+                        if (keepAsHistoryUpdate) {
+                            const rewritten = window.urlMeta.rewrite(destination.href);
+                            if (
+                                rewritten !== window.location.href &&
+                                rewritten.startsWith(proxy_url_prefix)
+                            ) {
+                                event.preventDefault();
+                                event.stopImmediatePropagation();
+                                const historyMethod =
+                                    event.navigationType === "replace"
+                                        ? History.prototype.___replaceState
+                                        : History.prototype.___pushState;
+                                historyMethod.call(window.history, window.history.state, "", rewritten);
+                                return;
+                            }
+                        }
                         if (
                             (destination.protocol !== "http:" && destination.protocol !== "https:") ||
                             destination.href === window.location.href
@@ -1494,7 +1514,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=24";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=25";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
