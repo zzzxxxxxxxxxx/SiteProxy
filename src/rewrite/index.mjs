@@ -8,37 +8,135 @@
 
 import { DEFAULT_TOKEN_PREFIX } from "../config.mjs";
 
+const EXPRESSION_CHARS = "(,;:!&|?=+-*~<>{}[]^%";
+const JAVASCRIPT_KEYWORDS = new Set([
+    "return",
+    "throw",
+    "typeof",
+    "delete",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "void",
+    "yield",
+    "await",
+    "case",
+    "do",
+    "else"
+]);
+const JAVASCRIPT_WHITESPACE = /\s/;
+
+function isWordCharCode(code) {
+    return (
+        (code >= 48 && code <= 57) ||
+        (code >= 65 && code <= 90) ||
+        code === 95 ||
+        (code >= 97 && code <= 122)
+    );
+}
+
+function mayContainIdentifiers(source) {
+    return (
+        source.includes("location") ||
+        source.includes("serviceWorker") ||
+        source.includes("requestStorageAccessFor") ||
+        (source.includes("?") && source.includes("window"))
+    );
+}
+
+function matchIdentifier(source, index, length) {
+    const char = source[index];
+    const previous = index > 0 ? source.charCodeAt(index - 1) : -1;
+    const startsWord = previous === -1 || !isWordCharCode(previous);
+
+    if (startsWord) {
+        if (source.startsWith("window.location", index)) {
+            const end = index + 15;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "window.___location" };
+            }
+        } else if (source.startsWith("self.location", index)) {
+            const end = index + 13;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "self.___location" };
+            }
+        } else if (source.startsWith("globalThis.location", index)) {
+            const end = index + 19;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "globalThis.___location" };
+            }
+        }
+        if (source.startsWith("document.location", index)) {
+            const end = index + 17;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "document.___location" };
+            }
+        }
+        if (source.startsWith("navigator.serviceWorker", index)) {
+            const end = index + 23;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "navigator.___serviceWorker" };
+            }
+        }
+        if (source.startsWith("document.requestStorageAccessFor", index)) {
+            const end = index + 32;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                return { end: end, replacement: "document.___requestStorageAccessFor" };
+            }
+        }
+    }
+
+    if (char === "l" && source.startsWith("location", index)) {
+        const before = index > 0 ? source[index - 1] : "";
+        const afterIndex = index + 8;
+        const after = afterIndex < length ? source[afterIndex] : "";
+        const excludedBefore =
+            before === "." || before === "$" || before === "-" || (before && isWordCharCode(before.charCodeAt(0)));
+        const excludedAfter = after === "-" || (after && isWordCharCode(after.charCodeAt(0)));
+        if (!excludedBefore && !excludedAfter) {
+            let cursor = afterIndex;
+            while (cursor < length && JAVASCRIPT_WHITESPACE.test(source[cursor])) {
+                cursor++;
+            }
+            if (source[cursor] !== ":" && source[cursor] !== "(") {
+                return { end: afterIndex, replacement: "___location" };
+            }
+        }
+    }
+
+    if (
+        (char === "w" && source[index - 1] === "?") ||
+        (JAVASCRIPT_WHITESPACE.test(char) && source[index - 1] === "?")
+    ) {
+        let cursor = index;
+        while (cursor < length && JAVASCRIPT_WHITESPACE.test(source[cursor])) {
+            cursor++;
+        }
+        if (source.startsWith("window", cursor)) {
+            const end = cursor + 6;
+            if (end === length || !isWordCharCode(source.charCodeAt(end))) {
+                let colon = end;
+                while (colon < length && JAVASCRIPT_WHITESPACE.test(source[colon])) {
+                    colon++;
+                }
+                if (source[colon] === ":") {
+                    return { end: end, replacement: "___window" };
+                }
+            }
+        }
+    }
+    return null;
+}
+
 // Replace identifiers while preserving strings, comments, regex literals, and
 // template literals. This is a small tokenizer, not a full JS parser.
-function rewriteJavaScript(source, pattern, replacement) {
+function rewriteJavaScript(source) {
     let length = source.length;
     let index = 0;
     let copyIndex = 0;
     let result = "";
     let previousToken = ";";
-    let expressionChars = "(,;:!&|?=+-*~<>{}[]^%";
-    let keywordSet = new Set([
-        "return",
-        "throw",
-        "typeof",
-        "delete",
-        "instanceof",
-        "in",
-        "of",
-        "new",
-        "void",
-        "yield",
-        "await",
-        "case",
-        "do",
-        "else"
-    ]);
-    function emitReplaced(end) {
-        if (copyIndex < end) {
-            result += source.slice(copyIndex, end).replace(pattern, replacement);
-        }
-        copyIndex = end;
-    }
     function emitRaw(end) {
         if (copyIndex < end) {
             result += source.slice(copyIndex, end);
@@ -47,23 +145,48 @@ function rewriteJavaScript(source, pattern, replacement) {
     }
     function isAfterKeyword(position) {
         let cursor = position - 1;
-        while (cursor >= 0 && /[\s\n\r\t]/.test(source[cursor])) {
+        while (cursor >= 0 && JAVASCRIPT_WHITESPACE.test(source[cursor])) {
             cursor--;
         }
-        if (cursor < 0 || !/[a-zA-Z_$]/.test(source[cursor])) {
+        let code = cursor >= 0 ? source.charCodeAt(cursor) : -1;
+        if (cursor < 0 || (!isWordCharCode(code) && code !== 36)) {
             return false;
         }
         let wordEnd = cursor + 1;
-        while (cursor >= 0 && /[a-zA-Z0-9_$]/.test(source[cursor])) {
+        while (cursor >= 0) {
+            code = source.charCodeAt(cursor);
+            if (!isWordCharCode(code) && code !== 36) {
+                break;
+            }
             cursor--;
         }
         let word = source.slice(cursor + 1, wordEnd);
-        return !!keywordSet.has(word) && (!(cursor >= 0) || source[cursor] !== ".");
+        return JAVASCRIPT_KEYWORDS.has(word) && (cursor < 0 || source[cursor] !== ".");
     }
     while (index < length) {
         let char = source[index];
+        const charCode = source.charCodeAt(index);
+        const previousCode = index > 0 ? source.charCodeAt(index - 1) : -1;
+        const mayStartIdentifier =
+            charCode === 100 ||
+            charCode === 103 ||
+            charCode === 108 ||
+            charCode === 110 ||
+            charCode === 115 ||
+            charCode === 119 ||
+            (previousCode === 63 && JAVASCRIPT_WHITESPACE.test(char));
+        if (mayStartIdentifier) {
+            const identifier = matchIdentifier(source, index, length);
+            if (identifier) {
+                emitRaw(index);
+                result += identifier.replacement;
+                index = identifier.end;
+                copyIndex = index;
+                previousToken = source[index - 1];
+                continue;
+            }
+        }
         if (char === "/" && source[index + 1] === "*") {
-            emitReplaced(index);
             let blockCommentEnd = index + 2;
             while (blockCommentEnd < length) {
                 if (source[blockCommentEnd] === "*" && source[blockCommentEnd + 1] === "/") {
@@ -77,7 +200,7 @@ function rewriteJavaScript(source, pattern, replacement) {
             previousToken = "/";
             continue;
         }
-        if (char === "/" && (expressionChars.indexOf(previousToken) !== -1 || isAfterKeyword(index))) {
+        if (char === "/" && (EXPRESSION_CHARS.indexOf(previousToken) !== -1 || isAfterKeyword(index))) {
             let regexScanEnd = index + 1;
             let inCharClass = false;
             let regexEnd = -1;
@@ -102,12 +225,11 @@ function rewriteJavaScript(source, pattern, replacement) {
             }
             if (regexEnd > 0) {
                 let flagsEnd = regexEnd + 1;
-                while (flagsEnd < length && /[gimsuy]/.test(source[flagsEnd])) {
+                while (flagsEnd < length && "gimsuy".indexOf(source[flagsEnd]) !== -1) {
                     flagsEnd++;
                 }
                 let nextChar = source[flagsEnd];
                 if (nextChar === undefined || /[\s)\],;:!&|?+\-*=<>}.]/.test(nextChar)) {
-                    emitReplaced(index);
                     emitRaw(flagsEnd);
                     index = flagsEnd;
                     previousToken = "/";
@@ -116,7 +238,6 @@ function rewriteJavaScript(source, pattern, replacement) {
             }
         }
         if (char === "/" && source[index + 1] === "/") {
-            emitReplaced(index);
             let lineCommentEnd = index + 2;
             while (lineCommentEnd < length && source[lineCommentEnd] !== "\n") {
                 lineCommentEnd++;
@@ -127,7 +248,6 @@ function rewriteJavaScript(source, pattern, replacement) {
             continue;
         }
         if (char === '"' || char === "'" || char === "`") {
-            emitReplaced(index);
             let quote = char;
             let stringEnd = index + 1;
             while (stringEnd < length) {
@@ -182,7 +302,7 @@ function rewriteJavaScript(source, pattern, replacement) {
                         templateEnd++;
                     }
                     let exprEnd = templateEnd;
-                    result += rewriteJavaScript(source.slice(exprStart, exprEnd), pattern, replacement);
+                    result += rewriteJavaScript(source.slice(exprStart, exprEnd));
                     copyIndex = exprEnd;
                     stringEnd = exprEnd;
                     continue;
@@ -203,36 +323,9 @@ function rewriteJavaScript(source, pattern, replacement) {
         }
         index++;
     }
-    emitReplaced(length);
+    emitRaw(length);
     return result;
 }
-// Global identifier replacements used by the injected client bootstrap.
-var identifierReplacements = [
-    {
-        regex: /\b(window|self|globalThis)\.location\b/,
-        replacement: "$1.___location"
-    },
-    {
-        regex: /\bdocument\.location\b/,
-        replacement: "document.___location"
-    },
-    {
-        regex: /(?<![.$\w-])location(?![-\w])(?!\s*[:(])/,
-        replacement: "___location"
-    },
-    {
-        regex: /\bnavigator.serviceWorker\b/,
-        replacement: "navigator.___serviceWorker"
-    },
-    {
-        regex: /\bdocument.requestStorageAccessFor\b/,
-        replacement: "document.___requestStorageAccessFor"
-    },
-    {
-        regex: /(?<=\?)\s*\bwindow(?=\s*:)/,
-        replacement: "___window"
-    }
-];
 // Rewrite each URL candidate in a srcset value while preserving descriptors.
 function rewriteSrcset(srcset, rewrite) {
     let isWhitespace = (char) => char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
@@ -285,21 +378,18 @@ function rewriteInlineScript({
     let result = String(body);
     const protectedDataUrls = [];
     const protectedJsonScripts = [];
-    if (typeof body == "string") {
-        body.indexOf("document.URL");
-    }
-    result = result.replace(
-        /<script\b[^>]*\btype\s*=\s*["'](?:application|text)\/(?:ld\+)?json["'][^>]*>[\s\S]*?<\/script>/gi,
-        (match) => {
-            const token =
-                "__SITEPROXY_JSON_SCRIPT_" +
-                protectedJsonScripts.length +
-                "__";
-            protectedJsonScripts.push(match);
-            return token;
-        }
-    );
     if (!skipUrlRewrite) {
+        result = result.replace(
+            /<script\b[^>]*\btype\s*=\s*["'](?:application|text)\/(?:ld\+)?json["'][^>]*>[\s\S]*?<\/script>/gi,
+            (match) => {
+                const token =
+                    "__SITEPROXY_JSON_SCRIPT_" +
+                    protectedJsonScripts.length +
+                    "__";
+                protectedJsonScripts.push(match);
+                return token;
+            }
+        );
         result = result.replace(/url\(\s*(["'])data:[\s\S]*?\1\s*\)/gi, (match) => {
             const token = "__SITEPROXY_DATA_URL_" + protectedDataUrls.length + "__";
             protectedDataUrls.push(match);
@@ -307,10 +397,9 @@ function rewriteInlineScript({
         });
     }
     if (!skipIdentifierRewrite) {
-        identifierReplacements.forEach(({ regex: regex, replacement: replacement }) => {
-            result = rewriteJavaScript(result, new RegExp(regex, "g"), replacement);
-        });
-        result = result.replace(/\bwindow\.location\.href\b/g, "window.___location.href");
+        if (mayContainIdentifiers(result)) {
+            result = rewriteJavaScript(result);
+        }
     }
     if (!skipUrlRewrite) {
         result = result.replace(/<script[^>]*>/gi, (scriptTag) =>

@@ -18,12 +18,15 @@ import {
 
 const MAX_REWRITE_BODY_BYTES = 16 * 1024 * 1024;
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+const UTF8_DECODER = new TextDecoder("utf-8");
+const UTF8_ENCODER = new TextEncoder();
+const LATIN1_DECODER = new TextDecoder("iso-8859-1");
 var locationGuardSnippet =
     "if(typeof self!=='undefined'&&typeof self.___location==='undefined'){try{self.___location=self.location}catch(e){}}\n";
 function rewriteWindowLocation(code) {
-    code = code.replace(/\bwindow\.location\s*=(.*?)/g, "window.___location=$1");
-    code = code.replace(/\bwindow\.location\.href\s*=(.*?)/g, "window.___location.href=$1");
-    return code;
+    return code.replace(/\bwindow\.location(\.href)?\s*=/g, (match, href) =>
+        href ? "window.___location.href=" : "window.___location="
+    );
 }
 var proxyRewriteUrl = ({
     location_value: locationValue,
@@ -78,7 +81,7 @@ var SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89,
 // service worker removes the envelope before the page sees the response.
 function encodeOversizedHeadersBody(body, headers) {
     let headersJson = JSON.stringify(headers);
-    let headersBytes = new TextEncoder().encode(headersJson);
+    let headersBytes = UTF8_ENCODER.encode(headersJson);
     let lengthBytes = new Uint8Array(4);
     lengthBytes[0] = (headersBytes.length >>> 24) & 255;
     lengthBytes[1] = (headersBytes.length >>> 16) & 255;
@@ -311,7 +314,7 @@ async function buildProxyResponse(
                 offset += chunk.byteLength;
             }
         } else if (typeof body == "string") {
-            bodyBytes = new TextEncoder().encode(body);
+            bodyBytes = UTF8_ENCODER.encode(body);
         } else {
             bodyBytes = new Uint8Array(0);
         }
@@ -440,7 +443,7 @@ async function rewriteResponseBody(
                 ? rewriteHlsManifest(decodedBody, manifestBase, proxyUrlPrefix)
                 : rewriteDashManifest(decodedBody, manifestBase, proxyUrlPrefix);
     } else {
-        const metaCharsetText = new TextDecoder("iso-8859-1").decode(decodedBytes);
+        const metaCharsetText = LATIN1_DECODER.decode(decodedBytes);
         const metaCharsetMatch = isHtml
             ? metaCharsetText.match(/<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i)
             : null;
@@ -452,7 +455,7 @@ async function rewriteResponseBody(
         if (!isUtf8Charset(charset)) {
             return originalBytes;
         }
-        decodedBody = new TextDecoder("utf-8").decode(decodedBytes);
+        decodedBody = UTF8_DECODER.decode(decodedBytes);
         if (isHtml) {
             decodedBody = stripMetaContentSecurityPolicy(decodedBody);
         }
@@ -477,7 +480,7 @@ async function rewriteResponseBody(
         }
     }
 
-    const body = new TextEncoder().encode(decodedBody);
+    const body = UTF8_ENCODER.encode(decodedBody);
     newResHeaders.delete("content-encoding");
     newResHeaders.delete("transfer-encoding");
     newResHeaders.delete("etag");

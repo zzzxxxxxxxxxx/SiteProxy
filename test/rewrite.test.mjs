@@ -80,7 +80,10 @@ test("location rewriting leaves member names and object keys intact", () => {
         body: [
             "const href = location.href;",
             "const winHref = window.location.href;",
+            "const selfHref = self.location.href;",
+            "const globalHref = globalThis.location.href;",
             "const docHref = document.location.href;",
+            "const worker = navigator.serviceWorker;",
             "const other = analytics.location;",
             'const metadata = { location: "footer", nested: other.location };',
             "const { location: analyticsLocation } = metadata;",
@@ -90,7 +93,10 @@ test("location rewriting leaves member names and object keys intact", () => {
     });
     assert.match(output, /const href = ___location\.href;/);
     assert.match(output, /const winHref = window\.___location\.href;/);
+    assert.match(output, /const selfHref = self\.___location\.href;/);
+    assert.match(output, /const globalHref = globalThis\.___location\.href;/);
     assert.match(output, /const docHref = document\.___location\.href;/);
+    assert.match(output, /const worker = navigator\.___serviceWorker;/);
     assert.match(output, /const other = analytics\.location;/);
     assert.match(output, /location: "footer"/);
     assert.match(output, /nested: other\.location/);
