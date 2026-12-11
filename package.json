@@ -1,6 +1,6 @@
 {
   "name": "siteproxy",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Readable SiteProxy web proxy for Cloudflare Workers and workerd",
   "private": true,
   "type": "module",
