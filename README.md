@@ -9,6 +9,16 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - 使用 esbuild 生成单一 `worker.js` 产物；
 - 只维护一套 Workers/workerd 运行时，不再包含 Node HTTP 服务适配、Cloudflare Pages 和 RSA/AES 登录加密逻辑。
 
+### 为什么反混淆并开源
+
+上游 [README](https://github.com/netptop/siteproxy#readme) 表示，由于支持多个网站登录，项目从 2.x 起混淆代码以降低钓鱼风险；上游作者在 [Issue 评论](https://github.com/1234567Yang/cf-proxy-ex/issues/61#issuecomment-4416071419) 中进一步说明，混淆旨在“给钓鱼增加难度”。本项目选择反混淆并开源，原因如下：
+
+- **上游更新已经停滞。** `netptop/siteproxy` 最后一次发布是 2026-08-02 的 2.7.11；截至 2026 年 12 月，已连续数月没有新版本。
+- **上游存在访问控制漏洞，混淆又妨碍了安全审计。** 上游曾在 token 鉴权前通过根路径 `/siteproxy_service_worker.js` 返回内嵌 `proxy_url_prefix` 和 `config_token_prefix` 的 Service Worker 脚本，未授权访问者可以直接读取脚本并取得代理访问前缀，从而绕过仅供部署者使用的访问控制；本仓库已通过[修复提交](https://github.com/zzzxxxxxxxxxx/siteproxy/commit/f9ffc992c34d537ef67a1b226bdb3b3f3764eccd)修复该问题。混淆让这条控制链更难审计、定位和确认，我自建的 Cloudflare Workers 实例也因此连续数月遭到未授权使用，实际承担过持续被“白嫖”的成本和风险。
+- **“防钓鱼”不能作为混淆的充分理由。** 混淆只增加阅读成本，不阻止攻击者部署同类代理页面；已有可读且效果相近的替代实现，例如 [cf-proxy-ex](https://github.com/1234567Yang/cf-proxy-ex)。
+
+本项目继续明确禁止钓鱼和违法用途，并保留代理顶部警告和 token 访问控制。开源是为了让安全措施可验证、问题可修复，并不意味着通过代理登录网站或输入敏感信息是安全的。
+
 > [!IMPORTANT]
 > 3.0.0 起不再发布 `bundle.mjs`，也不再通过 Node HTTP 服务运行。原有 VPS 部署请改用 `workerd`。
 
