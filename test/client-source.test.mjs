@@ -56,6 +56,14 @@ test("relative URLs use the current proxied location instead of the initial page
     assert.match(clientSource, /this\.refreshBaseUrl\(\);\s*const value = input;/);
 });
 
+test("explicit ports are parsed only from URL authorities", () => {
+    assert.match(
+        clientSource,
+        /\^\(\?:https\?:\)\?\/\/\(\[\^\/\?#\]\+\)/
+    );
+    assert.doesNotMatch(clientSource, /input\.indexOf\(":\/\/"\)/);
+});
+
 test("assigning a new query string updates the proxied location", () => {
     assert.match(
         clientSource,

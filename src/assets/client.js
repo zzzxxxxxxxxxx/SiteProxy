@@ -230,20 +230,12 @@
                                 }
                                 input = "https:" + input;
                             }
-                            let host = "";
-                            const schemeIndex = input.indexOf("://");
-                            if (schemeIndex !== -1) {
-                                host = input.slice(schemeIndex + 3);
-                            } else if (input.startsWith("//")) {
-                                host = input.slice(2);
-                            }
-                            if (host) {
-                                const pathStart = host.search(new RegExp("[/?#]", ""));
-                                if (pathStart !== -1) {
-                                    host = host.slice(0, pathStart);
-                                }
-                            }
-                            let portMatch = host ? host.match(new RegExp(":(\\d{1,5})$", "")) : null;
+                            const authorityMatch = input.match(
+                                new RegExp("^(?:https?:)?//([^/?#]+)", "i")
+                            );
+                            const portMatch =
+                                authorityMatch &&
+                                authorityMatch[1].match(new RegExp(":(\\d{1,5})$", ""));
                             let port = portMatch ? portMatch[1] : "";
                             let parsedUrl = new URL(input, this.baseUrl.href);
                             let proxyUrlHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
