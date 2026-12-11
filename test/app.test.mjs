@@ -23,6 +23,25 @@ test("token homepage and client script are served", async () => {
     assert.equal(client.headers.get("content-type"), "application/javascript");
 });
 
+test("malformed proxy protocol paths redirect to the canonical URL", async () => {
+    for (const requestPath of [
+        "/default/https://example.com/path?x=1",
+        "/default/https:/example.com/path?x=1",
+        "/default/http://example.com/path?x=1"
+    ]) {
+        const response = await appFetch(
+            new Request("https://proxy.example" + requestPath)
+        );
+        assert.equal(response.status, 308);
+        assert.equal(
+            response.headers.get("location"),
+            "https://proxy.example/default/" +
+                (requestPath.includes("http://") ? "http" : "https") +
+                "/example.com/path?x=1"
+        );
+    }
+});
+
 test("service worker uses a target-independent cache version", async () => {
     const worker = await appFetch(
         new Request("http://localhost/default/siteproxy_service_worker.js?v=43")

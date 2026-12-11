@@ -26,6 +26,73 @@ test("parseProtocolHost rejects malformed protocol separators", () => {
     });
 });
 
+test("malformed proxy protocol separators redirect to the canonical path", async () => {
+    for (const pathname of [
+        "/default/https://example.com/path?x=1",
+        "/default/https:/example.com/path?x=1",
+        "/default/http://example.com/path?x=1",
+        "/default/http:/example.com/path?x=1",
+        "/default/HTTPS:///example.com/path?x=1"
+    ]) {
+        const request = new Request("http://localhost:5006" + pathname);
+        applyWorkerEnv({ token_prefix: "/default/" }, request.url);
+        let redirectedTo = "";
+        let redirectStatus = 0;
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                extractedUrl: request.url
+            },
+            redirect(url, status) {
+                redirectedTo = url;
+                redirectStatus = status;
+                return new Response(null, { status });
+            }
+        };
+        await normalizeProxyRequest(context, async () => {
+            throw new Error("canonical redirect should stop request processing");
+        });
+        const protocol = pathname.toLowerCase().includes("http:/") &&
+            !pathname.toLowerCase().includes("https:/")
+            ? "http"
+            : "https";
+        assert.equal(
+            redirectedTo,
+            "http://localhost:5006/default/" +
+                protocol +
+                "/example.com/path?x=1"
+        );
+        assert.equal(redirectStatus, 308);
+    }
+});
+
+test("canonical redirect preserves a custom password token", async () => {
+    const request = new Request(
+        "http://localhost:5006/your-password/https://example.com/path?x=1"
+    );
+    applyWorkerEnv({ token_prefix: "/your-password/" }, request.url);
+    let redirectedTo = "";
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            extractedUrl: request.url
+        },
+        redirect(url) {
+            redirectedTo = url;
+            return new Response(null, { status: 308 });
+        }
+    };
+    await normalizeProxyRequest(context, async () => {
+        throw new Error("canonical redirect should stop request processing");
+    });
+    assert.equal(
+        redirectedTo,
+        "http://localhost:5006/your-password/https/example.com/path?x=1"
+    );
+});
+
 test("a bare root path is recovered without creating a double slash", async () => {
     const request = new Request("http://localhost:5006/", {
         headers: {

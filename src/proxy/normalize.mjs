@@ -19,6 +19,14 @@ var parseCookieStringSimple = (cookieString) => {
 function appendFallbackPath(prefix, pathname) {
     return !pathname || pathname === "/" ? prefix + "/" : prefix + pathname;
 }
+function canonicalProtocolPath(pathname, tokenPrefix) {
+    const match = pathname.match(/^(https?):\/+(.+)$/i);
+    if (!match) {
+        return "";
+    }
+    const tokenBase = tokenPrefix.endsWith("/") ? tokenPrefix : tokenPrefix + "/";
+    return tokenBase + match[1].toLowerCase() + "/" + match[2];
+}
 // Normalize token/referer/cookie-derived paths into a proxied target URL.
 var normalizeProxyRequest = async (context, next) => {
     let config = getConfig();
@@ -30,6 +38,12 @@ var normalizeProxyRequest = async (context, next) => {
     if (requestUrl.pathname.startsWith(config.token_prefix)) {
         pathname = requestUrl.pathname.substring(config.token_prefix.length);
         hadTokenPrefix = true;
+    }
+    const canonicalPath = canonicalProtocolPath(pathname, config.token_prefix);
+    if (canonicalPath) {
+        const canonicalUrl =
+            requestUrl.origin + canonicalPath + requestUrl.search;
+        return context.redirect(canonicalUrl, 308);
     }
     let tokenIndex = pathname.indexOf(config.token_prefix);
     if (tokenIndex !== -1) {
