@@ -193,7 +193,7 @@ Hono 应用（workerd / Cloudflare Worker）
 
 ### 响应改写要点
 
-- **HTML**：改写 `src`、`href`、`action`、`poster`、`srcset`、`imagesrcset`、内联样式里的 `url(...)` 等 URL，移除 `<script>`/`<link>` 的 SRI `integrity` 属性，并注入引导脚本。
+- **HTML**：改写 `src`、`href`、`action`、`formaction`、`poster`、`srcset`、`imagesrcset`、内联样式里的 `url(...)` 等 URL，移除 `<script>`/`<link>` 的 SRI `integrity` 属性，并注入引导脚本。动态插入或修改的节点会由客户端 DOM Hook 继续处理。
 - **JavaScript**：用一个轻量词法扫描器替换 `location` 标识符、`window.location` 赋值等，跳过字符串、注释和正则字面量，并递归处理模板字符串中的表达式；同时插入 location guard，避免脚本在注入前读取代理地址。
 - **CSS**：只改写 `url(...)`，不替换标识符。
 - **字符集**：UTF-8/ASCII 页面正常改写；未提供可靠转码器的传统字符集保留原字节，避免错误转码或错误标记。

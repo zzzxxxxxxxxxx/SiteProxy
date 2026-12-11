@@ -1180,6 +1180,7 @@
                     "src",
                     "href",
                     "action",
+                    "formaction",
                     "data-url",
                     "srcset",
                     "imagesrcset",
@@ -1193,8 +1194,6 @@
                     attributes: true,
                     childList: true,
                     subtree: true,
-                    attributeOldValue: true,
-                    characterDataOldValue: true,
                     attributeFilter: observedAttributes
                 };
                 const rewriteStyleUrl = (value) =>
@@ -1261,6 +1260,7 @@
                         "src",
                         "href",
                         "action",
+                        "formaction",
                         "poster",
                         "data",
                         "cite",
@@ -1281,17 +1281,36 @@
                         "HTMLVideoElement",
                         "HTMLObjectElement",
                         "HTMLQuoteElement",
-                        "HTMLModElement"
+                        "HTMLModElement",
+                        "HTMLAreaElement",
+                        "HTMLAudioElement",
+                        "HTMLBaseElement",
+                        "HTMLButtonElement",
+                        "HTMLEmbedElement",
+                        "HTMLInputElement",
+                        "HTMLTrackElement"
                     ];
+                    const getPropertyDescriptor = (prototype, property) => {
+                        let current = prototype;
+                        while (current) {
+                            const descriptor = Object.getOwnPropertyDescriptor(current, property);
+                            if (descriptor) {
+                                return descriptor;
+                            }
+                            current = Object.getPrototypeOf(current);
+                        }
+                        return null;
+                    };
                     elementClasses.forEach((className) => {
                         const prototype = window[className] ? window[className].prototype : null;
                         if (!prototype) {
                             return;
                         }
                         urlAttributes.forEach((attribute) => {
-                            const descriptor = Object.getOwnPropertyDescriptor(prototype, attribute);
+                            const property = attribute === "formaction" ? "formAction" : attribute;
+                            const descriptor = getPropertyDescriptor(prototype, property);
                             if (descriptor && descriptor.set) {
-                                Object.defineProperty(prototype, attribute, {
+                                Object.defineProperty(prototype, property, {
                                     set(value) {
                                         const rewritten = rewriteAttributeValue(attribute, value);
                                         return descriptor.set.call(this, rewritten);
@@ -1545,33 +1564,53 @@
                 function createObserver(callback) {
                     return debounce((mutations, observer) => {
                         observer.disconnect();
-                        mutations.forEach((mutation) => {
-                            if (mutation.type === "attributes" && observedAttributes.includes(mutation.attributeName)) {
-                                let attributeValue = mutation.target.getAttribute(mutation.attributeName);
-                                let rewrittenValue = rewriteAttributeValue(mutation.attributeName, attributeValue);
-                                if (rewrittenValue !== attributeValue) {
-                                    mutation.target.setAttribute(mutation.attributeName, rewrittenValue);
-                                }
+                        try {
+                            const traversedNodes = new Set();
+                            mutations.forEach((mutation) => {
                                 if (
-                                    mutation.attributeName === "src" &&
-                                    mutation.target.tagName.toLowerCase() === "script"
+                                    mutation.type === "attributes" &&
+                                    observedAttributes.includes(mutation.attributeName)
                                 ) {
-                                    mutation.target.removeAttribute("integrity");
+                                    let attributeValue = mutation.target.getAttribute(mutation.attributeName);
+                                    let rewrittenValue = rewriteAttributeValue(
+                                        mutation.attributeName,
+                                        attributeValue
+                                    );
+                                    if (rewrittenValue !== attributeValue) {
+                                        mutation.target.setAttribute(
+                                            mutation.attributeName,
+                                            rewrittenValue
+                                        );
+                                    }
+                                    if (
+                                        mutation.attributeName === "src" &&
+                                        mutation.target.tagName.toLowerCase() === "script"
+                                    ) {
+                                        mutation.target.removeAttribute("integrity");
+                                    }
+                                } else if (mutation.type === "childList") {
+                                    mutation.addedNodes.forEach((node) =>
+                                        traverseAndModifyNode(node, traversedNodes)
+                                    );
                                 }
-                            } else if (mutation.type === "childList") {
-                                mutation.addedNodes.forEach((node) => traverseAndModifyNode(node));
-                            }
-                        });
-                        observer.observe(callback, observerOptions);
+                            });
+                        } catch (error) {
+                            console.error("DOM observer rewrite error:", error);
+                        } finally {
+                            observer.observe(callback, observerOptions);
+                        }
                     }, 10);
                 }
                 window.debouncedAttributeChanged = createObserver(document.documentElement);
-                function traverseAndModifyNode(node) {
-                    if (node._traversed) {
+                const iframeLoadListeners = new WeakSet();
+                const observedIframeDocuments = new WeakSet();
+                function traverseAndModifyNode(node, traversedNodes) {
+                    traversedNodes = traversedNodes || new Set();
+                    if (traversedNodes.has(node)) {
                         return;
                     }
-                    node._traversed = true;
-                    node.childNodes.forEach(traverseAndModifyNode);
+                    traversedNodes.add(node);
+                    node.childNodes.forEach((child) => traverseAndModifyNode(child, traversedNodes));
                     if (node.nodeType === Node.ELEMENT_NODE) {
                         observedAttributes.forEach((attribute) => {
                             if (node.hasAttribute(attribute)) {
@@ -1586,11 +1625,18 @@
                             }
                         });
                     }
-                    if (node.tagName && node.tagName.toLowerCase() === "iframe" && !node._loadListenerAdded) {
-                        node._loadListenerAdded = true;
+                    if (
+                        node.tagName &&
+                        node.tagName.toLowerCase() === "iframe" &&
+                        !iframeLoadListeners.has(node)
+                    ) {
+                        iframeLoadListeners.add(node);
                         node.addEventListener("load", () => {
-                            if (node.contentDocument && !node.contentDocument._observerSet) {
-                                node.contentDocument._observerSet = true;
+                            if (
+                                node.contentDocument &&
+                                !observedIframeDocuments.has(node.contentDocument)
+                            ) {
+                                observedIframeDocuments.add(node.contentDocument);
                                 traverseAndModifyNode(node.contentDocument);
                                 if (node.contentDocument.documentElement) {
                                     let observer = new MutationObserver(
@@ -1603,8 +1649,8 @@
                     }
                     if (node.tagName && node.tagName.toLowerCase() === "iframe") {
                         const contentDocument = node.contentDocument;
-                        if (contentDocument && !contentDocument._observerSet) {
-                            contentDocument._observerSet = true;
+                        if (contentDocument && !observedIframeDocuments.has(contentDocument)) {
+                            observedIframeDocuments.add(contentDocument);
                             traverseAndModifyNode(contentDocument);
                             if (contentDocument.documentElement) {
                                 let observer = new MutationObserver(createObserver(contentDocument.documentElement));
@@ -1636,7 +1682,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=49";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=50";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {

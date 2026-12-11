@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=49"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=50"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -183,6 +183,26 @@ test("runtime integrity attributes are discarded before resources load", () => {
     assert.match(
         clientSource,
         /args\.map\(stripIntegrityAttributesFromMarkup\)/
+    );
+});
+
+test("dynamic DOM hooks cover form submission targets", () => {
+    assert.match(clientSource, /const observedAttributes = \[[\s\S]*?"formaction"/);
+    assert.match(clientSource, /const urlAttributes = \[[\s\S]*?"formaction"/);
+    assert.match(clientSource, /attribute === "formaction" \? "formAction" : attribute/);
+    assert.match(clientSource, /const getPropertyDescriptor = \(prototype, property\)/);
+});
+
+test("dynamic DOM traversal avoids page-visible node markers", () => {
+    assert.doesNotMatch(clientSource, /\._traversed/);
+    assert.doesNotMatch(clientSource, /\._loadListenerAdded/);
+    assert.doesNotMatch(clientSource, /\._observerSet/);
+});
+
+test("dynamic DOM observer reattaches after a rewrite failure", () => {
+    assert.match(
+        clientSource,
+        /observer\.disconnect\(\);\s*try \{[\s\S]*?catch \(error\) \{[\s\S]*?finally \{\s*observer\.observe\(callback, observerOptions\);/
     );
 });
 
