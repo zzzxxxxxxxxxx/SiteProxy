@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=45"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=46"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -37,6 +37,10 @@ test("same-origin navigation outside the token prefix is routed back to the targ
 
 test("non-user replace navigation stays an in-page history update", () => {
     assert.match(clientSource, /const guardedNavigations = \[\];/);
+    assert.match(
+        clientSource,
+        /if \(destination\.href\.startsWith\(proxy_url_prefix\)\) \{\s*return;/
+    );
     assert.match(
         clientSource,
         /!event\.userInitiated &&\s*!event\.sourceElement &&\s*\(event\.destination\.sameDocument \|\| event\.navigationType === "replace"\)/

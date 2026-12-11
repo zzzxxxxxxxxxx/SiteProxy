@@ -86,7 +86,7 @@ test("non-default tokens keep their homepage and client script working", async (
 
     const client = await appFetchWithToken(
         new Request(
-            "https://proxy.example/your-password/siteproxy-response-injected.js?v=45"
+            "https://proxy.example/your-password/siteproxy-response-injected.js?v=46"
         ),
         "/your-password/"
     );
@@ -114,7 +114,7 @@ test("default token only serves the client script inside the token scope", async
 
 test("service worker uses a target-independent cache version", async () => {
     const worker = await appFetch(
-        new Request("http://localhost/default/siteproxy_service_worker.js?v=45")
+        new Request("http://localhost/default/siteproxy_service_worker.js?v=46")
     );
     assert.equal(worker.status, 200);
     const source = await worker.text();

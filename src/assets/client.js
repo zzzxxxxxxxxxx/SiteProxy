@@ -1100,6 +1100,9 @@
                             !event.sourceElement &&
                             (event.destination.sameDocument || event.navigationType === "replace");
                         if (keepAsHistoryUpdate) {
+                            if (destination.href.startsWith(proxy_url_prefix)) {
+                                return;
+                            }
                             if (rewritingHistoryNavigation) {
                                 return;
                             }
@@ -1620,7 +1623,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=45";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=46";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
