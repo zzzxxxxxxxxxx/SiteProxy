@@ -36,11 +36,10 @@ export function sanitizeResponseHeaders(headers) {
 export function isSiteProxyOwnPath(pathname, config = getConfig()) {
     const tokenPrefix = config.token_prefix.endsWith("/") ? config.token_prefix : config.token_prefix + "/";
     return (
-        pathname === "/__siteproxy_unregister" ||
         pathname === tokenPrefix ||
         pathname === tokenPrefix.slice(0, -1) ||
         pathname === tokenPrefix + "siteproxy_service_worker.js" ||
-        pathname.endsWith("siteproxy-response-injected.js")
+        pathname === tokenPrefix + "siteproxy-response-injected.js"
     );
 }
 

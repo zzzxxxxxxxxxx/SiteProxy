@@ -26,6 +26,14 @@ test("own paths receive proxy security headers", () => {
     const config = { token_prefix: "/secret/" };
     assert.equal(isSiteProxyOwnPath("/secret/", config), true);
     assert.equal(isSiteProxyOwnPath("/secret/siteproxy_service_worker.js", config), true);
+    assert.equal(
+        isSiteProxyOwnPath("/secret/siteproxy-response-injected.js", config),
+        true
+    );
+    assert.equal(
+        isSiteProxyOwnPath("/siteproxy-response-injected.js", config),
+        false
+    );
     assert.equal(isSiteProxyOwnPath("/secret/https/example.com/", config), false);
     const headers = new Headers();
     applyOwnPageHeaders(headers);

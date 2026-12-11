@@ -312,6 +312,11 @@ async function buildProxyResponse(
     let proxyUrlPrefix = proxyUrlPrefixFor(activeConfig);
     let proxyRealProtocol = req.proxy_real_protocol;
     let proxyRealHost = req.proxy_real_host;
+    const clientScriptTokenPrefix = activeConfig.token_prefix.endsWith("/")
+        ? activeConfig.token_prefix
+        : activeConfig.token_prefix + "/";
+    const clientScriptPath =
+        clientScriptTokenPrefix + "siteproxy-response-injected.js";
     let injectedScript =
         "<script>\n  if (!window.siteproxy_injected_flag) {\n    var proxy_url_prefix = '" +
         proxyUrlPrefix +
@@ -333,7 +338,9 @@ async function buildProxyResponse(
         activeConfig.proxy_url +
         "';\n    config_token_prefix = '" +
         activeConfig.token_prefix +
-        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=43\"></script>";
+        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"" +
+        clientScriptPath +
+        "?v=44\"></script>";
     let tokenPrefix = activeConfig.token_prefix;
     const responseDest = (req.raw.headers.get("sec-fetch-dest") || "").toLowerCase();
     const responseContentType = (proxyResponse.headers.get("content-type") || "").toLowerCase();

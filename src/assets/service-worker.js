@@ -231,7 +231,8 @@ self.addEventListener("fetch", (event) => {
             const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
             const isInternalRequest =
                 config_proxy_url.endsWith(requestUrl.host) &&
-                (requestUrl.pathname === "/siteproxy-response-injected.js" ||
+                (requestUrl.pathname ===
+                    serviceWorkerPrefix + "siteproxy-response-injected.js" ||
                     requestUrl.pathname === serviceWorkerPath);
             if (targetProtocol != "undefined" && !isInternalRequest) {
                 if (!requestUrl.pathname.startsWith(config_token_prefix)) {

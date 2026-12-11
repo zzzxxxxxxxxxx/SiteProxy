@@ -44,7 +44,7 @@ test("malformed proxy protocol separators redirect to the canonical path", async
                 raw: request,
                 extractedUrl: request.url
             },
-            redirect(url, status) {
+            redirect(url, status = 302) {
                 redirectedTo = url;
                 redirectStatus = status;
                 return new Response(null, { status });
@@ -63,7 +63,7 @@ test("malformed proxy protocol separators redirect to the canonical path", async
                 protocol +
                 "/example.com/path?x=1"
         );
-        assert.equal(redirectStatus, 308);
+        assert.equal(redirectStatus, 302);
     }
 });
 
@@ -81,7 +81,7 @@ test("canonical redirect preserves a custom password token", async () => {
         },
         redirect(url) {
             redirectedTo = url;
-            return new Response(null, { status: 308 });
+            return new Response(null, { status: 302 });
         }
     };
     await normalizeProxyRequest(context, async () => {

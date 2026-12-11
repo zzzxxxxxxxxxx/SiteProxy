@@ -43,7 +43,7 @@ var normalizeProxyRequest = async (context, next) => {
     if (canonicalPath) {
         const canonicalUrl =
             requestUrl.origin + canonicalPath + requestUrl.search;
-        return context.redirect(canonicalUrl, 308);
+        return context.redirect(canonicalUrl);
     }
     let tokenIndex = pathname.indexOf(config.token_prefix);
     if (tokenIndex !== -1) {

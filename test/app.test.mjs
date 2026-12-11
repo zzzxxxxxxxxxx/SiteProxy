@@ -4,6 +4,8 @@ import test from "node:test";
 const { default: workerEntry } = await import("../worker.js");
 const env = { token_prefix: "/default/" };
 const appFetch = (request) => workerEntry.fetch(request, env);
+const appFetchWithToken = (request, token_prefix) =>
+    workerEntry.fetch(request, { token_prefix });
 
 test("health endpoint is not exposed", async () => {
     const response = await appFetch(new Request("http://localhost/healthz"));
@@ -18,7 +20,9 @@ test("token homepage and client script are served", async () => {
     assert.equal(home.headers.get("x-content-type-options"), "nosniff");
     assert.ok(home.headers.get("x-siteproxy-request-id"));
 
-    const client = await appFetch(new Request("http://localhost/siteproxy-response-injected.js"));
+    const client = await appFetch(
+        new Request("http://localhost/default/siteproxy-response-injected.js")
+    );
     assert.equal(client.status, 200);
     assert.equal(client.headers.get("content-type"), "application/javascript");
 });
@@ -32,7 +36,7 @@ test("malformed proxy protocol paths redirect to the canonical URL", async () =>
         const response = await appFetch(
             new Request("https://proxy.example" + requestPath)
         );
-        assert.equal(response.status, 308);
+        assert.equal(response.status, 302);
         assert.equal(
             response.headers.get("location"),
             "https://proxy.example/default/" +
@@ -42,9 +46,75 @@ test("malformed proxy protocol paths redirect to the canonical URL", async () =>
     }
 });
 
+test("non-default tokens expose nginx decoy pages outside the token scope", async () => {
+    const root = await appFetchWithToken(
+        new Request("https://proxy.example/"),
+        "/your-password/"
+    );
+    assert.equal(root.status, 200);
+    assert.equal(root.headers.get("x-siteproxy-request-id"), null);
+    assert.match(await root.text(), /Welcome to nginx!/);
+
+    for (const requestPath of [
+        "/index.html",
+        "/favicon.ico",
+        "/siteproxy-response-injected.js",
+        "/default/"
+    ]) {
+        const response = await appFetchWithToken(
+            new Request("https://proxy.example" + requestPath),
+            "/your-password/"
+        );
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get("x-siteproxy-request-id"), null);
+        assert.match(await response.text(), /404 Not Found/);
+    }
+});
+
+test("non-default tokens keep their homepage and client script working", async () => {
+    for (const requestPath of [
+        "/your-password",
+        "/your-password/"
+    ]) {
+        const response = await appFetchWithToken(
+            new Request("https://proxy.example" + requestPath),
+            "/your-password/"
+        );
+        assert.equal(response.status, 200);
+        assert.doesNotMatch(await response.text(), /Welcome to nginx!/);
+    }
+
+    const client = await appFetchWithToken(
+        new Request(
+            "https://proxy.example/your-password/siteproxy-response-injected.js?v=44"
+        ),
+        "/your-password/"
+    );
+    assert.equal(client.status, 200);
+    assert.equal(client.headers.get("content-type"), "application/javascript");
+});
+
+test("default token only serves the client script inside the token scope", async () => {
+    const root = await appFetch(new Request("https://proxy.example/"));
+    assert.notEqual(root.status, 200);
+    assert.doesNotMatch(await root.text(), /Welcome to nginx!/);
+
+    const legacyClient = await appFetch(
+        new Request("https://proxy.example/siteproxy-response-injected.js")
+    );
+    assert.equal(legacyClient.status, 404);
+
+    const client = await appFetch(
+        new Request(
+            "https://proxy.example/default/siteproxy-response-injected.js"
+        )
+    );
+    assert.equal(client.status, 200);
+});
+
 test("service worker uses a target-independent cache version", async () => {
     const worker = await appFetch(
-        new Request("http://localhost/default/siteproxy_service_worker.js?v=43")
+        new Request("http://localhost/default/siteproxy_service_worker.js?v=44")
     );
     assert.equal(worker.status, 200);
     const source = await worker.text();
@@ -56,12 +126,13 @@ test("service worker uses a target-independent cache version", async () => {
     assert.match(source, /requestUrl\.pathname === "\/cdn-cgi\/speculation"/);
     assert.match(source, /application\/speculationrules\+json/);
     assert.match(source, /event\.request\.integrity[\s\S]*?integrity: ""/);
+    assert.doesNotMatch(source, /requestUrl\.pathname === "\/siteproxy-response-injected\.js"/);
 });
 
-test("stale service worker cleanup page is outside the proxy scope", async () => {
+test("legacy service worker cleanup endpoint is removed", async () => {
     const cleanup = await appFetch(new Request("http://localhost/__siteproxy_unregister"));
-    assert.equal(cleanup.status, 200);
-    assert.match(await cleanup.text(), /getRegistrations/);
+    assert.notEqual(cleanup.status, 200);
+    assert.doesNotMatch(await cleanup.text(), /Service Worker Cleanup|getRegistrations/);
 });
 
 test("Worker WebSocket requests reject private targets before upgrading", async () => {

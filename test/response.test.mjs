@@ -103,11 +103,40 @@ test("rewritten UTF-8 HTML is labelled correctly after decompression", async () 
         async (buffer) => buffer
     );
     const body = await response.text();
-    assert.match(body, /siteproxy-response-injected\.js/);
+    assert.match(
+        body,
+        /src="\/default\/siteproxy-response-injected\.js\?v=44"/
+    );
+    assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
     assert.match(body, /proxy\.example\/default\/https\/example\.com\/next/);
     assert.equal(response.headers.has("content-encoding"), false);
     assert.equal(Number(response.headers.get("content-length")), new TextEncoder().encode(body).byteLength);
     assert.equal(response.headers.get("cache-control"), null);
+});
+
+test("custom token pages load the client script from the token scope", async () => {
+    const upstream = new Response("<html><head></head><body>ok</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        {
+            proxy_url: "https://proxy.example",
+            token_prefix: "/your-password/"
+        }
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /src="\/your-password\/siteproxy-response-injected\.js\?v=44"/
+    );
+    assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
 });
 
 test("HLS manifests are rewritten before the response is returned", async () => {

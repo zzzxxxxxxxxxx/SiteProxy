@@ -7,7 +7,7 @@ import { applyWorkerEnv, getConfig } from "./config.mjs";
 import { clientScriptSource } from "./embedded/index.mjs";
 import { serveHomePage } from "./routes/home.mjs";
 import { serveServiceWorker } from "./routes/service-worker.mjs";
-import { serveUnregister } from "./routes/unregister.mjs";
+import { serveNginxDisguise } from "./routes/disguise.mjs";
 import { normalizeProxyRequest } from "./proxy/normalize.mjs";
 import { proxyRequestMiddleware } from "./proxy/request.mjs";
 import { applyOwnPageHeaders, isSiteProxyOwnPath, sanitizeResponseHeaders } from "./proxy/headers.mjs";
@@ -37,7 +37,18 @@ honoApp.use("*", async (context, next) => {
 
 // 3. Browser client script is served before proxy URL normalization.
 honoApp.use("*", async (context, next) => {
-    if (context.req.path.endsWith("siteproxy-response-injected.js")) {
+    const config = getConfig();
+    const tokenPrefix = config.token_prefix.endsWith("/")
+        ? config.token_prefix
+        : config.token_prefix + "/";
+    const clientScriptPath = tokenPrefix + "siteproxy-response-injected.js";
+    if (
+        config.default_password &&
+        context.req.path === "/siteproxy-response-injected.js"
+    ) {
+        return context.text("Not Found", 404);
+    }
+    if (context.req.path === clientScriptPath) {
         return context.text(clientScriptSource, 200, {
             "Content-Type": "application/javascript",
             "Cache-Control": "no-cache, no-store, must-revalidate"
@@ -46,7 +57,10 @@ honoApp.use("*", async (context, next) => {
     await next();
 });
 
-// 4. Strip target policies and transport hints that would otherwise act on the
+// 4. Non-default tokens expose only generic nginx pages outside the token scope.
+honoApp.use("*", serveNginxDisguise);
+
+// 5. Strip target policies and transport hints that would otherwise act on the
 //    proxy origin. SiteProxy's own pages receive a small restrictive policy.
 honoApp.use("*", async (context, next) => {
     await next();
@@ -56,10 +70,9 @@ honoApp.use("*", async (context, next) => {
     }
 });
 
-// 5. Proxy pipeline.
+// 6. Proxy pipeline.
 honoApp.use("*", serveHomePage);
 honoApp.use("*", serveServiceWorker);
-honoApp.use("*", serveUnregister);
 honoApp.use("*", normalizeProxyRequest);
 honoApp.use("*", proxyRequestMiddleware);
 
