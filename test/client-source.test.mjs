@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=48"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=49"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -106,7 +106,7 @@ test("window.postMessage keeps its native identity for cross-frame calls", () =>
 test("window constructors keep their prototypes while methods remain bound", () => {
     assert.match(
         clientSource,
-        /const mustBindToNativeWindow =\s*property === "addEventListener" \|\|\s*property === "removeEventListener" \|\|\s*property === "dispatchEvent";\s*if \("prototype" in value && !mustBindToNativeWindow\) \{\s*return value;\s*\}/
+        /const preserveWindowConstructor =\s*"prototype" in value &&\s*\(new RegExp\("\^\[A-Z\]", ""\)\.test\(String\(property\)\) \|\|\s*new RegExp\("\^\[A-Z\]", ""\)\.test\(String\(value\.name \|\| ""\)\)\);\s*if \(preserveWindowConstructor\) \{\s*return value;\s*\}/
     );
 });
 

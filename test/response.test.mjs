@@ -105,7 +105,7 @@ test("rewritten UTF-8 HTML is labelled correctly after decompression", async () 
     const body = await response.text();
     assert.match(
         body,
-        /src="\/default\/siteproxy-response-injected\.js\?v=48"/
+        /src="\/default\/siteproxy-response-injected\.js\?v=49"/
     );
     assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
     assert.match(body, /proxy\.example\/default\/https\/example\.com\/next/);
@@ -134,7 +134,7 @@ test("custom token pages load the client script from the token scope", async () 
     const body = await response.text();
     assert.match(
         body,
-        /src="\/your-password\/siteproxy-response-injected\.js\?v=48"/
+        /src="\/your-password\/siteproxy-response-injected\.js\?v=49"/
     );
     assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
 });
