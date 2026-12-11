@@ -25,7 +25,7 @@ test("token homepage and client script are served", async () => {
 
 test("service worker uses a target-independent cache version", async () => {
     const worker = await appFetch(
-        new Request("http://localhost/default/siteproxy_service_worker.js?v=25")
+        new Request("http://localhost/default/siteproxy_service_worker.js?v=43")
     );
     assert.equal(worker.status, 200);
     const source = await worker.text();
@@ -36,6 +36,7 @@ test("service worker uses a target-independent cache version", async () => {
     assert.doesNotMatch(source, /self\.proxy_target_/);
     assert.match(source, /requestUrl\.pathname === "\/cdn-cgi\/speculation"/);
     assert.match(source, /application\/speculationrules\+json/);
+    assert.match(source, /event\.request\.integrity[\s\S]*?integrity: ""/);
 });
 
 test("stale service worker cleanup page is outside the proxy scope", async () => {

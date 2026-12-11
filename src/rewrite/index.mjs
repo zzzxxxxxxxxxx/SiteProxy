@@ -403,10 +403,10 @@ function rewriteInlineScript({
     }
     if (!skipUrlRewrite) {
         result = result.replace(/<script[^>]*>/gi, (scriptTag) =>
-            scriptTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, "")
+            scriptTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
         );
         result = result.replace(/<link[^>]*>/gi, (linkTag) =>
-            linkTag.replace(/\s+integrity\s*=\s*['\"][^'\"]*['\"]/i, "")
+            linkTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
         );
     }
     if (!skipUrlRewrite) {

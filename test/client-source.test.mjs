@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=25"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=43"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -73,6 +73,13 @@ test("router history fallbacks can access the proxied window", () => {
     assert.match(
         clientSource,
         /Object\.defineProperty\(window, "___window", \{\s*value: proxiedWindow,/
+    );
+});
+
+test("window.postMessage keeps its native identity for cross-frame calls", () => {
+    assert.doesNotMatch(
+        clientSource,
+        /window\.postMessage\s*=\s*new Proxy/
     );
 });
 
@@ -137,6 +144,26 @@ test("setAttribute ignores malformed native attribute names", () => {
     );
     assert.doesNotMatch(clientSource, /setAttribute trap error/);
     assert.doesNotMatch(clientSource, /originalSetAttribute\.call\(thisArg, attr, value\)/);
+});
+
+test("runtime integrity attributes are discarded before resources load", () => {
+    assert.match(clientSource, /const ignoredIntegrityValues = new WeakMap\(\)/);
+    assert.match(
+        clientSource,
+        /attributeName === "integrity" && isIntegrityResource\(thisArg\)/
+    );
+    assert.match(
+        clientSource,
+        /Object\.defineProperty\(prototype, "integrity"[\s\S]*?discardIntegrityAttribute\(this, value\)/
+    );
+    assert.match(
+        clientSource,
+        /const stripIntegrityAttributesFromMarkup = \(value\)[\s\S]*?replace\(\/<\(\?:script\|link\)/
+    );
+    assert.match(
+        clientSource,
+        /args\.map\(stripIntegrityAttributesFromMarkup\)/
+    );
 });
 
 test("the injected client contains no site-specific behavior patches", () => {

@@ -192,3 +192,116 @@ test("subresource responses do not overwrite the document target cookie", async 
     );
     assert.equal(response.headers.get("set-cookie"), null);
 });
+
+test("JavaScript URL literals use the proxy origin without changing URL paths", async () => {
+    const upstream = new Response(
+        'const origin = "https://example.com:443"; const endpoint = "https://cdn.example/path?q=1";',
+        {
+            status: 200,
+            headers: { "Content-Type": "application/javascript" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/app.js"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(body, /const origin = "https:\/\/proxy\.example";/);
+    assert.match(
+        body,
+        /const endpoint = "https:\/\/proxy\.example\/default\/https\/cdn\.example\/path\?q=1";/
+    );
+});
+
+test("escaped JavaScript URL literals are rewritten", async () => {
+    const upstream = new Response(
+        '<html><head></head><body><script>init("[\\x22https://example.com:443\\x22,\\x22https://cdn.example/a?q=1\\x22]")</script></body></html>',
+        {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(body, /\\x22https:\/\/proxy\.example\\x22/);
+    assert.match(
+        body,
+        /\\x22https:\/\/proxy\.example\/default\/https\/cdn\.example\/a\?q=1\\x22/
+    );
+});
+
+test("absolute URL literals in executable inline scripts are proxied", async () => {
+    const upstream = new Response(
+        '<html><head><script>window.api = "https://example.com:443/recaptcha/api2/";</script></head><body></body></html>',
+        {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/recaptcha/api2/anchor"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /window\.api = "https:\/\/proxy\.example\/default\/https\/example\.com\/recaptcha\/api2\/";/
+    );
+});
+
+test("non-executable inline script types keep their contents unchanged", async () => {
+    const upstream = new Response(
+        [
+            "<html><head>",
+            '<script>const classic = "https://example.com/classic";</script>',
+            '<script type="module">const moduleUrl = "https://example.com/module";</script>',
+            '<script type="text/template"><a href="https://example.com/template"></a></script>',
+            '<script type="importmap">{"imports":{"demo":"https://example.com/import"}}</script>',
+            '<script type="application/json">{"url":"https://example.com/json"}</script>',
+            "</head><body></body></html>"
+        ].join(""),
+        {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /const classic = "https:\/\/proxy\.example\/default\/https\/example\.com\/classic";/
+    );
+    assert.match(
+        body,
+        /const moduleUrl = "https:\/\/proxy\.example\/default\/https\/example\.com\/module";/
+    );
+    assert.match(body, /href="https:\/\/example\.com\/template"/);
+    assert.match(body, /"demo":"https:\/\/example\.com\/import"/);
+    assert.match(body, /"url":"https:\/\/example\.com\/json"/);
+});

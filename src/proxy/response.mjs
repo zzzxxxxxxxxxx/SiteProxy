@@ -28,6 +28,106 @@ function rewriteWindowLocation(code) {
         href ? "window.___location.href=" : "window.___location="
     );
 }
+function rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) {
+    if (urlValue.startsWith(proxyOrigin)) {
+        return urlValue;
+    }
+    let parsed;
+    try {
+        parsed = new URL(urlValue);
+    } catch {
+        return urlValue;
+    }
+    const isOriginOnly =
+        parsed.pathname === "/" && !parsed.search && !parsed.hash;
+    return isOriginOnly
+        ? proxyOrigin
+        : proxyUrlPrefix +
+              parsed.protocol.slice(0, -1) +
+              "/" +
+              parsed.host +
+              parsed.pathname +
+              parsed.search +
+              parsed.hash;
+}
+function rewriteJavaScriptURLStrings(
+    code,
+    proxyUrlPrefix,
+    proxyOrigin = new URL(proxyUrlPrefix).origin
+) {
+    if (!code.includes("http://") && !code.includes("https://")) {
+        return code;
+    }
+    return code.replace(
+        /(["'])(https?:\/\/[^"'\\\s]+)\1/g,
+        (match, quote, urlValue) =>
+            quote +
+            rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) +
+            quote
+    );
+}
+function isExecutableInlineScript(openTag) {
+    if (/\bsrc\s*=/i.test(openTag)) {
+        return false;
+    }
+    const typeMatch = openTag.match(
+        /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+    );
+    if (!typeMatch) {
+        return true;
+    }
+    const type = (typeMatch[1] || typeMatch[2] || typeMatch[3] || "")
+        .trim()
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+    return (
+        type === "" ||
+        /^(?:module|(?:text|application)\/(?:x-)?(?:javascript|ecmascript))$/.test(
+            type
+        )
+    );
+}
+function rewriteEscapedJavaScriptURLStrings(
+    code,
+    proxyUrlPrefix,
+    proxyOrigin = new URL(proxyUrlPrefix).origin
+) {
+    if (!code.includes("http://") && !code.includes("https://")) {
+        return code;
+    }
+    return code.replace(
+        /(?:\\(?:x22|u0022))(https?:\/\/[^\\\s]+?)(?:\\(?:x22|u0022))/g,
+        (match, urlValue) => {
+            const quote = match.startsWith("\\u0022") ? "\\u0022" : "\\x22";
+            return (
+                quote +
+                rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) +
+                quote
+            );
+        }
+    );
+}
+function rewriteInlineScriptURLStrings(code, proxyUrlPrefix) {
+    const proxyOrigin = new URL(proxyUrlPrefix).origin;
+    return code.replace(
+        /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,
+        (match, openTag, scriptBody, closeTag) => {
+            if (!isExecutableInlineScript(openTag)) {
+                return match;
+            }
+            return (
+                openTag +
+                rewriteJavaScriptURLStrings(
+                    scriptBody,
+                    proxyUrlPrefix,
+                    proxyOrigin
+                ) +
+                closeTag
+            );
+        }
+    );
+}
 var proxyRewriteUrl = ({
     location_value: locationValue,
     proxy_url_prefix: proxyUrlPrefix,
@@ -233,7 +333,7 @@ async function buildProxyResponse(
         activeConfig.proxy_url +
         "';\n    config_token_prefix = '" +
         activeConfig.token_prefix +
-        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=25\"></script>";
+        "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"/siteproxy-response-injected.js?v=43\"></script>";
     let tokenPrefix = activeConfig.token_prefix;
     const responseDest = (req.raw.headers.get("sec-fetch-dest") || "").toLowerCase();
     const responseContentType = (proxyResponse.headers.get("content-type") || "").toLowerCase();
@@ -461,6 +561,22 @@ async function rewriteResponseBody(
         }
         if (isJavaScript) {
             decodedBody = rewriteWindowLocation(decodedBody);
+            decodedBody = rewriteJavaScriptURLStrings(
+                decodedBody,
+                proxyUrlPrefix
+            );
+        }
+        if (isHtml || isJavaScript) {
+            decodedBody = rewriteEscapedJavaScriptURLStrings(
+                decodedBody,
+                proxyUrlPrefix
+            );
+        }
+        if (isHtml) {
+            decodedBody = rewriteInlineScriptURLStrings(
+                decodedBody,
+                proxyUrlPrefix
+            );
         }
         decodedBody = rewriteInlineScript({
             body: decodedBody,

@@ -189,7 +189,10 @@ self.addEventListener("fetch", (event) => {
                 requestUrl.pathname.startsWith(tokenPrefix + "ws/") ||
                 requestUrl.pathname.startsWith(tokenPrefix + "wss/");
             if (alreadyProxied) {
-                return await fetch(event.request);
+                const upstreamRequest = event.request.integrity
+                    ? new Request(event.request, { integrity: "" })
+                    : event.request;
+                return await fetch(upstreamRequest);
             }
             let targetProtocol = proxy_real_protocol;
             let targetHost = proxy_real_host;

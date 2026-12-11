@@ -623,8 +623,7 @@
                         this.originalLocation.replace(rewritten);
                     }
                     get href() {
-                        const href = window.urlMeta.unrewrite(this.originalLocation.href);
-                        return href;
+                        return window.urlMeta.unrewrite(this.originalLocation.href);
                     }
                     set href(value) {
                         if (isInvalidLocationValue(value)) {
@@ -1318,9 +1317,62 @@
                 }
                 var originalSetAttribute = Element.prototype.setAttribute;
                 var originalGetAttribute = Element.prototype.getAttribute;
+                var originalRemoveAttribute = Element.prototype.removeAttribute;
+                const ignoredIntegrityValues = new WeakMap();
+                const isIntegrityResource = (element) => {
+                    const tagName = element && element.tagName
+                        ? String(element.tagName).toLowerCase()
+                        : "";
+                    return tagName === "script" || tagName === "link";
+                };
+                const discardIntegrityAttribute = (element, value) => {
+                    if (!isIntegrityResource(element)) {
+                        return;
+                    }
+                    ignoredIntegrityValues.set(element, String(value == null ? "" : value));
+                    if (element.hasAttribute("integrity")) {
+                        originalRemoveAttribute.call(element, "integrity");
+                    }
+                };
+                Element.prototype.removeAttribute = new Proxy(originalRemoveAttribute, {
+                    apply(callback, thisArg, args) {
+                        if (String(args[0]).toLowerCase() === "integrity") {
+                            ignoredIntegrityValues.delete(thisArg);
+                        }
+                        return Reflect.apply(callback, thisArg, args);
+                    }
+                });
+                ["HTMLScriptElement", "HTMLLinkElement"].forEach((elementName) => {
+                    const prototype = window[elementName] ? window[elementName].prototype : null;
+                    const descriptor = prototype
+                        ? Object.getOwnPropertyDescriptor(prototype, "integrity")
+                        : null;
+                    if (!descriptor || !descriptor.set) {
+                        return;
+                    }
+                    Object.defineProperty(prototype, "integrity", {
+                        get() {
+                            const ignoredValue = ignoredIntegrityValues.get(this);
+                            return ignoredValue === undefined
+                                ? descriptor.get.call(this)
+                                : ignoredValue;
+                        },
+                        set(value) {
+                            discardIntegrityAttribute(this, value);
+                        },
+                        configurable: true,
+                        enumerable: descriptor.enumerable
+                    });
+                });
                 Element.prototype.getAttribute = function (attribute) {
                     const value = originalGetAttribute.call(this, attribute);
                     const lowerAttribute = String(attribute).toLowerCase();
+                    if (lowerAttribute === "integrity" && isIntegrityResource(this)) {
+                        const ignoredValue = ignoredIntegrityValues.get(this);
+                        if (ignoredValue !== undefined) {
+                            return ignoredValue;
+                        }
+                    }
                     if (
                         typeof value === "string" &&
                         observedAttributes.includes(lowerAttribute) &&
@@ -1356,6 +1408,10 @@
                         const attribute = args[0];
                         const attributeName = String(attribute).toLowerCase();
                         let value = args[1];
+                        if (attributeName === "integrity" && isIntegrityResource(thisArg)) {
+                            discardIntegrityAttribute(thisArg, value);
+                            return;
+                        }
                         if (observedAttributes.includes(attributeName) && value) {
                             try {
                                 value = rewriteAttributeValue(attributeName, value);
@@ -1381,11 +1437,25 @@
                         }
                     }
                 });
+                const stripIntegrityFromTag = (tag) =>
+                    tag.replace(
+                        /\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
+                        ""
+                    );
+                const stripIntegrityAttributesFromMarkup = (value) => {
+                    if (typeof value !== "string") {
+                        return value;
+                    }
+                    return value.replace(/<(?:script|link)\b[^>]*>/gi, stripIntegrityFromTag);
+                };
                 var innerHtmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
                 if (innerHtmlDescriptor && innerHtmlDescriptor.set) {
                     Object.defineProperty(Element.prototype, "innerHTML", {
                         set: function (value) {
-                            innerHtmlDescriptor.set.call(this, value);
+                            innerHtmlDescriptor.set.call(
+                                this,
+                                stripIntegrityAttributesFromMarkup(value)
+                            );
                             for (let child of this.children) {
                                 traverseAndModifyNode(child);
                             }
@@ -1399,7 +1469,10 @@
                 if (outerHtmlDescriptor && outerHtmlDescriptor.set) {
                     Object.defineProperty(Element.prototype, "outerHTML", {
                         set: function (value) {
-                            outerHtmlDescriptor.set.call(this, value);
+                            outerHtmlDescriptor.set.call(
+                                this,
+                                stripIntegrityAttributesFromMarkup(value)
+                            );
                         },
                         get: outerHtmlDescriptor.get,
                         configurable: true,
@@ -1415,11 +1488,38 @@
                 var originalInsertAdjacentHTML = Element.prototype.insertAdjacentHTML;
                 Element.prototype.insertAdjacentHTML = function (position, html) {
                     var container = document.createElement("div");
-                    container.innerHTML = html;
+                    container.innerHTML = stripIntegrityAttributesFromMarkup(html);
                     traverseAndModifyNode(container);
                     var rewrittenHtml = container.innerHTML;
                     return originalInsertAdjacentHTML.call(this, position, rewrittenHtml);
                 };
+                if (window.DOMParser) {
+                    var originalParseFromString = DOMParser.prototype.parseFromString;
+                    DOMParser.prototype.parseFromString = function (markup, type) {
+                        return originalParseFromString.call(
+                            this,
+                            /html/i.test(String(type))
+                                ? stripIntegrityAttributesFromMarkup(markup)
+                                : markup,
+                            type
+                        );
+                    };
+                }
+                ["write", "writeln"].forEach((methodName) => {
+                    var originalDocumentWrite = Document.prototype[methodName];
+                    if (!originalDocumentWrite) {
+                        return;
+                    }
+                    Document.prototype[methodName] = new Proxy(originalDocumentWrite, {
+                        apply(callback, thisArg, args) {
+                            return Reflect.apply(
+                                callback,
+                                thisArg,
+                                args.map(stripIntegrityAttributesFromMarkup)
+                            );
+                        }
+                    });
+                });
                 function createObserver(callback) {
                     return debounce((mutations, observer) => {
                         observer.disconnect();
@@ -1514,7 +1614,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=25";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=43";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
