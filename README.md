@@ -217,8 +217,7 @@ Hono 应用（workerd / Cloudflare Worker）
 ```text
 .
 ├── .github/workflows/
-│   ├── ci.yml                 # 测试、构建和 Wrangler dry-run
-│   └── release.yml            # tag 驱动的自动 Release
+│   └── ci.yml                 # 测试、构建和 Wrangler dry-run
 ├── src/
 │   ├── index.mjs              # Hono 应用装配、中间件顺序、Worker 导出
 │   ├── config.mjs             # Worker 环境配置与兼容站点列表
@@ -272,7 +271,7 @@ Hono 应用（workerd / Cloudflare Worker）
 
 `scripts/build.mjs` 使用 esbuild 文本资产插件，把 `src/assets` 下的 `.js` 和 `.html` 作为字符串嵌入 Worker，因此这些文件在源码树中仍然是可读、可审查的普通文件。构建只生成平台无关的 ESM `worker.js`，不包含 Node HTTP 适配或 Node 内置模块。
 
-仓库包含 GitHub Actions CI，拉取请求和 `master` 更新会运行测试、workerd smoke test 和 Wrangler dry-run。推送任意 tag 时，Release 工作流会自动构建并创建 GitHub Release，上传 `worker.js` 和 `workerd.capnp`。
+仓库包含 GitHub Actions CI，拉取请求和 `master` 更新会运行测试、workerd smoke test 和 Wrangler dry-run。Release 使用本地构建产物手动发布。
 
 ## 已知限制与注意事项
 
