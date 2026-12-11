@@ -1092,6 +1092,7 @@
                     return;
                 }
                 const guardedNavigations = [];
+                let rewritingHistoryNavigation = false;
                 window.navigation.addEventListener("navigate", (event) => {
                     try {
                         if (
@@ -1107,6 +1108,9 @@
                             !event.sourceElement &&
                             (event.destination.sameDocument || event.navigationType === "replace");
                         if (keepAsHistoryUpdate) {
+                            if (rewritingHistoryNavigation) {
+                                return;
+                            }
                             const rewritten = window.urlMeta.rewrite(destination.href);
                             if (
                                 rewritten !== window.location.href &&
@@ -1118,7 +1122,17 @@
                                     event.navigationType === "replace"
                                         ? History.prototype.___replaceState
                                         : History.prototype.___pushState;
-                                historyMethod.call(window.history, window.history.state, "", rewritten);
+                                rewritingHistoryNavigation = true;
+                                try {
+                                    historyMethod.call(
+                                        window.history,
+                                        window.history.state,
+                                        "",
+                                        rewritten
+                                    );
+                                } finally {
+                                    rewritingHistoryNavigation = false;
+                                }
                                 return;
                             }
                         }
@@ -1614,7 +1628,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=44";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=45";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
