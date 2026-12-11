@@ -52,7 +52,7 @@ try {
     assert.match(home.headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.match(await home.text(), /<title>SiteProxy<\/title>/);
 
-    const client = await fetch(baseUrl + "/siteproxy-response-injected.js");
+    const client = await fetch(baseUrl + "/default/siteproxy-response-injected.js");
     assert.equal(client.status, 200);
     assert.match(await client.text(), /window\.WebSocket/);
 
