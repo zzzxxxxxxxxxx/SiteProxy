@@ -777,7 +777,11 @@
                         if (typeof value !== "function") {
                             return value;
                         }
-                        if ("prototype" in value) {
+                        const mustBindToNativeWindow =
+                            property === "addEventListener" ||
+                            property === "removeEventListener" ||
+                            property === "dispatchEvent";
+                        if ("prototype" in value && !mustBindToNativeWindow) {
                             return value;
                         }
                         if (!boundWindowFunctions.has(property)) {
@@ -1623,7 +1627,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=46";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=47";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {
