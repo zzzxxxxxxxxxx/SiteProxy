@@ -21,7 +21,7 @@ test("the location proxy is created before the protected property is defined", (
 });
 
 test("service worker registration is not tied to a stale target host", () => {
-    assert.match(clientSource, /serviceWorkerPath \+ "\?v=47"/);
+    assert.match(clientSource, /serviceWorkerPath \+ "\?v=48"/);
     assert.doesNotMatch(
         clientSource,
         /serviceWorkerPath \+[\s\S]{0,300}proxy_real_host=/
@@ -66,6 +66,13 @@ test("explicit ports are parsed only from URL authorities", () => {
         /\^\(\?:https\?:\)\?\/\/\(\[\^\/\?#\]\+\)/
     );
     assert.doesNotMatch(clientSource, /input\.indexOf\(":\/\/"\)/);
+});
+
+test("proxy ports do not leak into target hostnames", () => {
+    assert.match(
+        clientSource,
+        /const proxyPort = new URL\(config_proxy_url\)\.port;\s*if \(\s*proxyPort &&\s*parsedUrl\.hostname === proxy_real_host &&\s*parsedUrl\.port === proxyPort\s*\) \{\s*parsedUrl\.port = "";\s*port = "";/
+    );
 });
 
 test("assigning a new query string updates the proxied location", () => {

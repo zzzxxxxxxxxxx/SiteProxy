@@ -242,6 +242,15 @@
                             if (proxyUrlHost.endsWith("/")) {
                                 proxyUrlHost = proxyUrlHost.slice(0, -1);
                             }
+                            const proxyPort = new URL(config_proxy_url).port;
+                            if (
+                                proxyPort &&
+                                parsedUrl.hostname === proxy_real_host &&
+                                parsedUrl.port === proxyPort
+                            ) {
+                                parsedUrl.port = "";
+                                port = "";
+                            }
                             if (parsedUrl.origin === window.location.origin || parsedUrl.host === proxyUrlHost) {
                                 const tokenPrefix = config_token_prefix || "";
                                 if (tokenPrefix && parsedUrl.pathname.startsWith(tokenPrefix)) {
@@ -1627,7 +1636,7 @@
                         ? config_token_prefix
                         : config_token_prefix + "/";
                     const serviceWorkerPath = serviceWorkerPrefix + "siteproxy_service_worker.js";
-                    const serviceWorkerUrl = serviceWorkerPath + "?v=47";
+                    const serviceWorkerUrl = serviceWorkerPath + "?v=48";
                     navigator.serviceWorker
                         .getRegistrations()
                         .then(function (registrations) {

@@ -105,7 +105,7 @@ test("rewritten UTF-8 HTML is labelled correctly after decompression", async () 
     const body = await response.text();
     assert.match(
         body,
-        /src="\/default\/siteproxy-response-injected\.js\?v=47"/
+        /src="\/default\/siteproxy-response-injected\.js\?v=48"/
     );
     assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
     assert.match(body, /proxy\.example\/default\/https\/example\.com\/next/);
@@ -134,7 +134,7 @@ test("custom token pages load the client script from the token scope", async () 
     const body = await response.text();
     assert.match(
         body,
-        /src="\/your-password\/siteproxy-response-injected\.js\?v=47"/
+        /src="\/your-password\/siteproxy-response-injected\.js\?v=48"/
     );
     assert.doesNotMatch(body, /src="\/siteproxy-response-injected\.js/);
 });
@@ -294,6 +294,35 @@ test("absolute URL literals in executable inline scripts are proxied", async () 
         body,
         /window\.api = "https:\/\/proxy\.example\/default\/https\/example\.com\/recaptcha\/api2\/";/
     );
+});
+
+test("Next.js flight data keeps XML namespace constants unchanged", async () => {
+    const flightData =
+        'self.__next_f.push([1,"{\\"url\\":\\"https://example.com/api\\",\\"namespace\\":\\"http://www.w3.org/2000/svg\\"}"])';
+    const upstream = new Response(
+        `<html><head><script>${flightData}</script></head><body></body></html>`,
+        {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(body, /self\.__next_f\.push\(/);
+    assert.match(
+        body,
+        /https:\/\/proxy\.example\/default\/https\/example\.com\/api/
+    );
+    assert.match(body, /http:\/\/www\.w3\.org\/2000\/svg/);
+    assert.doesNotMatch(body, /proxy\.example\/default\/http\/www\.w3\.org/);
 });
 
 test("non-executable inline script types keep their contents unchanged", async () => {

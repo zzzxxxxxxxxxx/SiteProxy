@@ -29,6 +29,9 @@ function rewriteWindowLocation(code) {
     );
 }
 function rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) {
+    if (/^https?:\/\/www\.w3\.org(?:\/|$)/i.test(urlValue)) {
+        return urlValue;
+    }
     if (urlValue.startsWith(proxyOrigin)) {
         return urlValue;
     }
@@ -97,9 +100,13 @@ function rewriteEscapedJavaScriptURLStrings(
         return code;
     }
     return code.replace(
-        /(?:\\(?:x22|u0022))(https?:\/\/[^\\\s]+?)(?:\\(?:x22|u0022))/g,
+        /(?:\\(?:x22|u0022|"))(https?:\/\/[^\\\s]+?)(?:\\(?:x22|u0022|"))/g,
         (match, urlValue) => {
-            const quote = match.startsWith("\\u0022") ? "\\u0022" : "\\x22";
+            const quote = match.startsWith("\\u0022")
+                ? "\\u0022"
+                : match.startsWith("\\x22")
+                  ? "\\x22"
+                  : "\\\"";
             return (
                 quote +
                 rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) +
@@ -340,7 +347,7 @@ async function buildProxyResponse(
         activeConfig.token_prefix +
         "';\n    window.siteproxy_injected_flag = false; // reset flag to allow script re-execution\n    if (window.proxy_worker_registration && window.proxy_worker_registration.active) {\n      window.proxy_worker_registration.active.postMessage({\n        type: 'PROXY_CUR_LOCATION',\n        data: { protocol: proxy_real_protocol, host: proxy_real_host }\n      });\n    }\n  }\n</script><script src=\"" +
         clientScriptPath +
-        "?v=47\"></script>";
+        "?v=48\"></script>";
     let tokenPrefix = activeConfig.token_prefix;
     const responseDest = (req.raw.headers.get("sec-fetch-dest") || "").toLowerCase();
     const responseContentType = (proxyResponse.headers.get("content-type") || "").toLowerCase();
