@@ -1,6 +1,7 @@
 node_modules
 dist
 /worker.js
+/release-notes.md
 src/renderer/pages/.umi
 src/renderer/pages/.umi-production
 release
