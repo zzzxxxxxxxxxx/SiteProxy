@@ -363,6 +363,287 @@ function rewriteSrcset(srcset, rewrite) {
     }
     return result;
 }
+
+function findCssStringEnd(source, startIndex, quote) {
+    for (let index = startIndex; index < source.length; index++) {
+        if (source[index] === "\\") {
+            index++;
+            continue;
+        }
+        if (source[index] === quote) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+function isCssWhitespace(char) {
+    return (
+        char === " " ||
+        char === "\t" ||
+        char === "\n" ||
+        char === "\r" ||
+        char === "\f"
+    );
+}
+
+function parseCssUrlFunction(source, matchIndex, matchEnd) {
+    const openIndex = matchIndex + matchEnd.length - 1;
+    let valueStart = openIndex + 1;
+    while (valueStart < source.length && isCssWhitespace(source[valueStart])) {
+        valueStart++;
+    }
+    const quote = source[valueStart] === '"' || source[valueStart] === "'"
+        ? source[valueStart]
+        : "";
+    if (quote) {
+        valueStart++;
+        const closingQuote = findCssStringEnd(source, valueStart, quote);
+        if (closingQuote === -1) {
+            return null;
+        }
+        let cursor = closingQuote + 1;
+        while (cursor < source.length && isCssWhitespace(source[cursor])) {
+            cursor++;
+        }
+        if (source[cursor] !== ")") {
+            return null;
+        }
+        return {
+            end: cursor + 1,
+            quote: quote,
+            valueEnd: closingQuote,
+            valueStart: valueStart
+        };
+    }
+    let valueEnd = valueStart;
+    while (
+        valueEnd < source.length &&
+        source[valueEnd] !== '"' &&
+        source[valueEnd] !== "'" &&
+        source[valueEnd] !== ")" &&
+        !isCssWhitespace(source[valueEnd])
+    ) {
+        valueEnd++;
+    }
+    let cursor = valueEnd;
+    while (cursor < source.length && isCssWhitespace(source[cursor])) {
+        cursor++;
+    }
+    if (source[cursor] !== ")") {
+        return null;
+    }
+    return {
+        end: cursor + 1,
+        quote: "",
+        valueEnd: valueEnd,
+        valueStart: valueStart
+    };
+}
+
+function hasNormalizedFastUrlPath(value) {
+    if (/[\\\u0080-\uffff^`{}<>"]/.test(value)) {
+        return false;
+    }
+    const queryIndex = value.search(/[?#]/);
+    const path = queryIndex === -1 ? value : value.slice(0, queryIndex);
+    return !/(?:^|\/)\.{1,2}(?:\/|$)/.test(path);
+}
+
+// Avoid constructing a URL object for ordinary root-relative and ASCII
+// absolute URLs. Complex candidates still use the platform URL parser so
+// normalization and validation remain unchanged.
+function rewriteSimpleProxyUrl(url, proxyUrlPrefix, baseProtocol, baseHost) {
+    if (
+        url.startsWith("/") &&
+        !url.startsWith("//") &&
+        hasNormalizedFastUrlPath(url)
+    ) {
+        return proxyUrlPrefix + baseProtocol + "/" + baseHost + url;
+    }
+    const absoluteMatch = /^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(.*)$/i.exec(url);
+    if (
+        !absoluteMatch ||
+        !/^(?:[/?#]|$)/.test(absoluteMatch[4]) ||
+        !hasNormalizedFastUrlPath(absoluteMatch[4])
+    ) {
+        return null;
+    }
+    const hostname = absoluteMatch[2].toLowerCase();
+    const hostLabels = hostname.split(".");
+    if (
+        hostname.startsWith(".") ||
+        hostname.endsWith(".") ||
+        hostname.includes("..") ||
+        /^(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$/i.test(hostname) ||
+        /^(?:0x[0-9a-f]+|[0-9]+)$/i.test(hostLabels[hostLabels.length - 1]) ||
+        hostLabels.some(
+            (label) => !label || label.startsWith("-") || label.endsWith("-")
+        )
+    ) {
+        return null;
+    }
+    const protocol = absoluteMatch[1].toLowerCase();
+    let host = hostname;
+    if (absoluteMatch[3]) {
+        const port = Number(absoluteMatch[3]);
+        if (port > 65535) {
+            return null;
+        }
+        if (!((protocol === "http" && port === 80) || (protocol === "https" && port === 443))) {
+            host += ":" + port;
+        }
+    }
+    return proxyUrlPrefix + protocol + "/" + host + absoluteMatch[4];
+}
+
+// Stylesheet URLs do not have HTML attribute context. Scan URL functions and
+// other quoted URL values once, without running HTML-only heuristics or regex
+// passes over the complete stylesheet.
+function rewriteCssUrls(
+    body,
+    {
+        proxyRealHost,
+        proxyRealProtocol,
+        proxyUrlPrefix,
+        baseUrl,
+        tokenPrefix
+    }
+) {
+    const source = String(body);
+    const documentBaseUrl = baseUrl || proxyRealProtocol + "://" + proxyRealHost + "/";
+    let baseProtocol = proxyRealProtocol;
+    let baseHost = proxyRealHost;
+    try {
+        const parsedBaseUrl = new URL(documentBaseUrl);
+        baseProtocol = parsedBaseUrl.protocol.slice(0, -1);
+        baseHost = parsedBaseUrl.host;
+    } catch {
+        // URL parsing below will still attempt to resolve individual candidates.
+    }
+    const hasTokenPrefix =
+        proxyUrlPrefix.endsWith(tokenPrefix) &&
+        tokenPrefix.length > 0 &&
+        proxyUrlPrefix.length > tokenPrefix.length
+            ? proxyUrlPrefix.slice(0, -tokenPrefix.length)
+            : "";
+    const isAlreadyProxied = (url) =>
+        url.startsWith("%23") ||
+        url.startsWith(proxyUrlPrefix) ||
+        url.startsWith(tokenPrefix) ||
+        (hasTokenPrefix && url.startsWith(hasTokenPrefix));
+    const resolveProxyUrl = (url) => {
+        if (isAlreadyProxied(url)) {
+            return url;
+        }
+        const simpleUrl = rewriteSimpleProxyUrl(
+            url,
+            proxyUrlPrefix,
+            baseProtocol,
+            baseHost
+        );
+        if (simpleUrl) {
+            return simpleUrl;
+        }
+        const resolved = new URL(url, documentBaseUrl);
+        if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+            return null;
+        }
+        return (
+            proxyUrlPrefix +
+            resolved.protocol.slice(0, -1) +
+            "/" +
+            resolved.host +
+            resolved.pathname +
+            resolved.search +
+            resolved.hash
+        );
+    };
+    const rewriteCandidate = (candidate, allowRelative) => {
+        if (!candidate) {
+            return candidate;
+        }
+        const entityMatch =
+            allowRelative && candidate[0] === "&"
+                ? candidate.match(/^(&quot;|&#34;|&apos;|&#39;)/i)
+                : null;
+        let entityPrefix = "";
+        let unwrappedCandidate = candidate;
+        const isWrappedEntity =
+            entityMatch &&
+            candidate.length > entityMatch[1].length * 2 &&
+            candidate
+                .slice(-entityMatch[1].length)
+                .toLowerCase() === entityMatch[1].toLowerCase();
+        if (isWrappedEntity) {
+            entityPrefix = entityMatch[1];
+            unwrappedCandidate = candidate.slice(
+                entityPrefix.length,
+                candidate.length - entityPrefix.length
+            );
+        }
+        if (
+            (!allowRelative &&
+                (/\s/.test(unwrappedCandidate) ||
+                    !/^(?:https?:\/\/|\/)/i.test(unwrappedCandidate)))
+        ) {
+            return candidate;
+        }
+        try {
+            const rewrittenUrl = resolveProxyUrl(unwrappedCandidate);
+            return rewrittenUrl
+                ? entityPrefix + rewrittenUrl + entityPrefix
+                : candidate;
+        } catch {
+            return candidate;
+        }
+    };
+    const tokenPattern = /(["'])|url\s*\(/g;
+    let output = "";
+    let copyIndex = 0;
+    let tokenMatch;
+    while ((tokenMatch = tokenPattern.exec(source)) !== null) {
+        if (tokenMatch[1]) {
+            const quoteIndex = tokenMatch.index;
+            const closingQuote = findCssStringEnd(
+                source,
+                quoteIndex + 1,
+                tokenMatch[1]
+            );
+            if (closingQuote === -1) {
+                break;
+            }
+            const valueStart = quoteIndex + 1;
+            const candidate = source.slice(valueStart, closingQuote);
+            const rewritten = rewriteCandidate(candidate, false);
+            if (rewritten !== candidate) {
+                output += source.slice(copyIndex, valueStart) + rewritten;
+                copyIndex = closingQuote;
+            }
+            tokenPattern.lastIndex = closingQuote + 1;
+            continue;
+        }
+        const parsed = parseCssUrlFunction(
+            source,
+            tokenMatch.index,
+            tokenMatch[0]
+        );
+        if (!parsed) {
+            continue;
+        }
+        const candidate = source.slice(parsed.valueStart, parsed.valueEnd);
+        const rewritten = rewriteCandidate(candidate, !parsed.quote);
+        if (rewritten !== candidate) {
+            output += source.slice(copyIndex, parsed.valueStart) + rewritten;
+            copyIndex = parsed.valueEnd;
+        }
+        tokenPattern.lastIndex = parsed.end;
+    }
+    if (!output) {
+        return source;
+    }
+    return output + source.slice(copyIndex);
+}
 // Rewrite URLs and identifiers in an HTML/JS/CSS body. The body is treated as
 // untrusted text; regexes are intentionally conservative.
 function rewriteInlineScript({
@@ -372,13 +653,26 @@ function rewriteInlineScript({
     proxy_url_prefix: proxyUrlPrefix,
     base_url: baseUrl = "",
     token_prefix: tokenPrefix = DEFAULT_TOKEN_PREFIX,
+    content_kind: contentKind = "html",
     skipUrlRewrite = false,
     skipIdentifierRewrite = false
 }) {
+    if (contentKind === "css") {
+        if (skipUrlRewrite) {
+            return String(body);
+        }
+        return rewriteCssUrls(body, {
+            proxyRealHost: proxyRealHost,
+            proxyRealProtocol: proxyRealProtocol,
+            proxyUrlPrefix: proxyUrlPrefix,
+            baseUrl: baseUrl,
+            tokenPrefix: tokenPrefix
+        });
+    }
     let result = String(body);
     const protectedDataUrls = [];
     const protectedJsonScripts = [];
-    if (!skipUrlRewrite) {
+    if (!skipUrlRewrite && contentKind === "html" && /<script\b/i.test(result)) {
         result = result.replace(
             /<script\b[^>]*\btype\s*=\s*["'](?:application|text)\/(?:ld\+)?json["'][^>]*>[\s\S]*?<\/script>/gi,
             (match) => {
@@ -390,6 +684,8 @@ function rewriteInlineScript({
                 return token;
             }
         );
+    }
+    if (!skipUrlRewrite && contentKind === "html" && /data:/i.test(result)) {
         result = result.replace(/url\(\s*(["'])data:[\s\S]*?\1\s*\)/gi, (match) => {
             const token = "__SITEPROXY_DATA_URL_" + protectedDataUrls.length + "__";
             protectedDataUrls.push(match);
@@ -402,18 +698,39 @@ function rewriteInlineScript({
         }
     }
     if (!skipUrlRewrite) {
-        result = result.replace(/<script[^>]*>/gi, (scriptTag) =>
-            scriptTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
-        );
-        result = result.replace(/<link[^>]*>/gi, (linkTag) =>
-            linkTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
-        );
+        if (contentKind === "html") {
+            result = result.replace(/<script[^>]*>/gi, (scriptTag) =>
+                scriptTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
+            );
+            result = result.replace(/<link[^>]*>/gi, (linkTag) =>
+                linkTag.replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
+            );
+        }
     }
     if (!skipUrlRewrite) {
         let documentBaseUrl =
             baseUrl || proxyRealProtocol + "://" + proxyRealHost + "/";
+        let baseProtocol = proxyRealProtocol;
+        let baseHost = proxyRealHost;
+        try {
+            const parsedDocumentBaseUrl = new URL(documentBaseUrl);
+            baseProtocol = parsedDocumentBaseUrl.protocol.slice(0, -1);
+            baseHost = parsedDocumentBaseUrl.host;
+        } catch {
+            // Keep the target protocol and host as the document URL fallback.
+        }
         let resolveProxyUrl = (value) => {
-            const resolved = new URL(String(value), documentBaseUrl);
+            const targetValue = String(value);
+            const simpleUrl = rewriteSimpleProxyUrl(
+                targetValue,
+                proxyUrlPrefix,
+                baseProtocol,
+                baseHost
+            );
+            if (simpleUrl) {
+                return simpleUrl;
+            }
+            const resolved = new URL(targetValue, documentBaseUrl);
             if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
                 return null;
             }
@@ -559,41 +876,6 @@ function rewriteInlineScript({
                 }
                 return !staticUrlAttributes.has(attributeName.toLowerCase());
             }
-            let quotedUrlPattern = /([\"'])((https?:\/\/[^'\"\s]+)|(\/[^'\"\s]*))[\"']/gi;
-            url = url.replace(quotedUrlPattern, (match, quote, matchedUrl, offset, rest, suffix, trailing) => {
-                {
-                    let candidateUrl = matchedUrl || rest;
-                    if (!candidateUrl) {
-                        return match;
-                    }
-                    const preceding = trailing.slice(Math.max(0, suffix - 80), suffix);
-                    if (/\bxmlns(?::[a-z0-9_-]+)?\s*=\s*$/i.test(preceding)) {
-                        return match;
-                    }
-                    if (isInsideDynamicAttribute(trailing, suffix)) {
-                        return match;
-                    }
-                    let isAlreadyProxied =
-                        candidateUrl.startsWith("%23") ||
-                        candidateUrl.startsWith(proxyUrlPrefix) ||
-                        candidateUrl.startsWith(tokenPrefix) ||
-                        (hasTokenPrefix && candidateUrl.startsWith(hasTokenPrefix));
-                    let isInsideScript = findClosingQuote(trailing, suffix) || findClosingParen(trailing, suffix);
-                    if (isAlreadyProxied || isInsideScript) {
-                        return match;
-                    }
-                    let rewrittenUrl;
-                    try {
-                        rewrittenUrl = resolveProxyUrl(candidateUrl);
-                    } catch {
-                        return match;
-                    }
-                    if (!rewrittenUrl) {
-                        return match;
-                    }
-                    return quote + rewrittenUrl + quote;
-                }
-            });
             let rewriteUrl = (targetUrl) => {
                 if (!targetUrl) {
                     return targetUrl;
@@ -612,22 +894,70 @@ function rewriteInlineScript({
                     return targetUrl;
                 }
             };
-            let srcsetPattern = /\b(srcset|imagesrcset)\s*=\s*(["'])([^"']*)\2/gi;
+            // Consume static URL attributes in the same pass as generic quoted
+            // URLs. This avoids matching every rewritten attribute a second time.
+            let htmlUrlPattern =
+                /(?<![-\w:\[])(srcset|imagesrcset)\s*=\s*(["'])([^"']*)\2|(?<![-\w:\[])(src|href|action|data-src|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\5|(["'])((?:https?:\/\/|\/)[^'"\s]*)\7/gi;
             url = url.replace(
-                srcsetPattern,
-                (fullMatch, attrName, quoteChar, srcsetValue) =>
-                    attrName + "=" + quoteChar + rewriteSrcset(srcsetValue, rewriteUrl) + quoteChar
-            );
-            let urlAttrPattern =
-                /(?<![-\w:\[])(src|href|action|data-url|poster|cite|manifest)\s*=\s*(["']?)([^"'\s>]+)\2/gi;
-            url = url.replace(urlAttrPattern, (urlAttributeMatch, urlAttributeName, urlAttributeQuote, urlValue) => {
-                let rewrittenAttrUrl = rewriteUrl(urlValue);
-                if (rewrittenAttrUrl === urlValue) {
-                    return urlAttributeMatch;
-                } else {
-                    return urlAttributeName + "=" + urlAttributeQuote + rewrittenAttrUrl + urlAttributeQuote;
+                htmlUrlPattern,
+                (
+                    match,
+                    srcsetName,
+                    srcsetQuote,
+                    srcsetValue,
+                    attrName,
+                    attrQuote,
+                    attrValue,
+                    quote,
+                    candidateUrl,
+                    offset,
+                    source
+                ) => {
+                    if (srcsetName) {
+                        return (
+                            srcsetName +
+                            "=" +
+                            srcsetQuote +
+                            rewriteSrcset(srcsetValue, rewriteUrl) +
+                            srcsetQuote
+                        );
+                    }
+                    if (attrName) {
+                        const rewrittenUrl = rewriteUrl(attrValue);
+                        return rewrittenUrl === attrValue
+                            ? match
+                            : attrName + "=" + attrQuote + rewrittenUrl + attrQuote;
+                    }
+                    if (!candidateUrl) {
+                        return match;
+                    }
+                    const isAlreadyProxied =
+                        candidateUrl.startsWith("%23") ||
+                        candidateUrl.startsWith(proxyUrlPrefix) ||
+                        candidateUrl.startsWith(tokenPrefix) ||
+                        (hasTokenPrefix && candidateUrl.startsWith(hasTokenPrefix));
+                    if (isAlreadyProxied) {
+                        return match;
+                    }
+                    const preceding = source.slice(Math.max(0, offset - 80), offset);
+                    if (/\bxmlns(?::[a-z0-9_-]+)?\s*=\s*$/i.test(preceding)) {
+                        return match;
+                    }
+                    if (isInsideDynamicAttribute(source, offset)) {
+                        return match;
+                    }
+                    if (findClosingQuote(source, offset) || findClosingParen(source, offset)) {
+                        return match;
+                    }
+                    let rewrittenUrl;
+                    try {
+                        rewrittenUrl = resolveProxyUrl(candidateUrl);
+                    } catch {
+                        return match;
+                    }
+                    return rewrittenUrl ? quote + rewrittenUrl + quote : match;
                 }
-            });
+            );
             return url;
         };
         if (result.includes("<script") || result.includes("<SCRIPT")) {
@@ -651,13 +981,14 @@ function rewriteInlineScript({
             result = rewriteUrlValue(result);
         }
     }
-    for (let index = 0; index < protectedDataUrls.length; index++) {
-        result = result.replace("__SITEPROXY_DATA_URL_" + index + "__", protectedDataUrls[index]);
-    }
-    for (let index = 0; index < protectedJsonScripts.length; index++) {
+    if (protectedDataUrls.length > 0 || protectedJsonScripts.length > 0) {
         result = result.replace(
-            "__SITEPROXY_JSON_SCRIPT_" + index + "__",
-            protectedJsonScripts[index]
+            /__SITEPROXY_(DATA_URL|JSON_SCRIPT)_(\d+)__/g,
+            (match, kind, index) => {
+                const protectedValues =
+                    kind === "DATA_URL" ? protectedDataUrls : protectedJsonScripts;
+                return protectedValues[Number(index)] ?? match;
+            }
         );
     }
     return result;

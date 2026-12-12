@@ -566,9 +566,10 @@ async function rewriteResponseBody(
                 ? rewriteHlsManifest(decodedBody, manifestBase, proxyUrlPrefix)
                 : rewriteDashManifest(decodedBody, manifestBase, proxyUrlPrefix);
     } else {
-        const metaCharsetText = LATIN1_DECODER.decode(decodedBytes);
         const metaCharsetMatch = isHtml
-            ? metaCharsetText.match(/<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i)
+            ? LATIN1_DECODER.decode(decodedBytes).match(
+                  /<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i
+              )
             : null;
         const headerCharsetMatch = contentType.match(/charset\s*=\s*([^;]+)/i);
         const charset = (metaCharsetMatch?.[1] || headerCharsetMatch?.[1] || "utf-8").toLowerCase();
@@ -608,6 +609,7 @@ async function rewriteResponseBody(
             proxy_url_prefix: proxyUrlPrefix,
             base_url: targetUrl,
             token_prefix: activeConfig.token_prefix,
+            content_kind: isCss ? "css" : isJavaScript ? "javascript" : "html",
             skipUrlRewrite: isJavaScript,
             skipIdentifierRewrite: isCss
         });

@@ -190,3 +190,126 @@ test("CSS data SVG fragment references are not rewritten", () => {
     });
     assert.equal(output, css);
 });
+
+test("CSS content mode rewrites stylesheet URLs and preserves data URLs", () => {
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        content_kind: "css",
+        skipIdentifierRewrite: true,
+        body: [
+            '@import "/theme/base.css";',
+            '.plain{background:url(/image.png)}',
+            '.quoted{background:url("https://cdn.example/image.png")}',
+            '.icon{background:url("data:image/svg+xml,%3Csvg%3E%3C/svg%3E")}',
+            `.already{background:url("${rewriteOptions.proxy_url_prefix}https/example.com/image.png")}`
+        ].join("")
+    });
+    assert.match(
+        output,
+        /@import "https:\/\/proxy\.example\/default\/https\/github\.com\/theme\/base\.css";/
+    );
+    assert.match(
+        output,
+        /url\(https:\/\/proxy\.example\/default\/https\/github\.com\/image\.png\)/
+    );
+    assert.match(
+        output,
+        /url\("https:\/\/proxy\.example\/default\/https\/cdn\.example\/image\.png"\)/
+    );
+    assert.match(
+        output,
+        /url\("data:image\/svg\+xml,%3Csvg%3E%3C\/svg%3E"\)/
+    );
+    assert.equal(
+        output.match(/https:\/\/proxy\.example\/default\/https\/example\.com\/image\.png/g)
+            ?.length,
+        1
+    );
+});
+
+test("CSS URL fast paths preserve URL normalization fallbacks", () => {
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        content_kind: "css",
+        skipIdentifierRewrite: true,
+        body: [
+            '.dot-segments{background:url("/a/../image.png")}',
+            ".encoded{background:url(/image^name.png)}",
+            ".default-port{background:url(https://EXAMPLE.com:443/image.png)}",
+            ".custom-port{background:url(https://cdn.example.com:8443/image.png)}",
+            '.quoted-relative{background:url("relative.png")}',
+            ".invalid{background:url(https://999.999.999.999/image.png)}",
+            ".invalid-numeric{background:url(https://foo.123/image.png)}",
+            ".invalid-long-numeric{background:url(https://1.2.3.4.5/image.png)}"
+        ].join("")
+    });
+    assert.match(
+        output,
+        /url\("https:\/\/proxy\.example\/default\/https\/github\.com\/image\.png"\)/
+    );
+    assert.match(
+        output,
+        /url\(https:\/\/proxy\.example\/default\/https\/github\.com\/image%5Ename\.png\)/
+    );
+    assert.match(
+        output,
+        /url\(https:\/\/proxy\.example\/default\/https\/example\.com\/image\.png\)/
+    );
+    assert.match(
+        output,
+        /url\(https:\/\/proxy\.example\/default\/https\/cdn\.example\.com:8443\/image\.png\)/
+    );
+    assert.match(output, /url\("relative\.png"\)/);
+    assert.match(output, /url\(https:\/\/999\.999\.999\.999\/image\.png\)/);
+    assert.match(output, /url\(https:\/\/foo\.123\/image\.png\)/);
+    assert.match(output, /url\(https:\/\/1\.2\.3\.4\.5\/image\.png\)/);
+});
+
+test("HTML URL attributes rewrite once across quoted and unquoted forms", () => {
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        body: [
+            '<a href="/one">one</a>',
+            "<a href=/two>two</a>",
+            '<img src="https://cdn.example/image.png">',
+            "<img src=https://cdn.example/plain.png>",
+            '<form action="/submit"></form>'
+        ].join("")
+    });
+    assert.match(
+        output,
+        /href="https:\/\/proxy\.example\/default\/https\/github\.com\/one"/
+    );
+    assert.match(
+        output,
+        /href=https:\/\/proxy\.example\/default\/https\/github\.com\/two/
+    );
+    assert.match(
+        output,
+        /src="https:\/\/proxy\.example\/default\/https\/cdn\.example\/image\.png"/
+    );
+    assert.match(
+        output,
+        /src=https:\/\/proxy\.example\/default\/https\/cdn\.example\/plain\.png/
+    );
+    assert.match(
+        output,
+        /action="https:\/\/proxy\.example\/default\/https\/github\.com\/submit"/
+    );
+});
+
+test("uppercase JSON scripts and data URL schemes keep protected content unchanged", () => {
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        body: [
+            '<SCRIPT TYPE="APPLICATION/JSON">{"path":"/home"}</SCRIPT>',
+            '<style>.icon{background:url("DATA:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'>")}</style>'
+        ].join("")
+    });
+    assert.match(output, /"path":"\/home"/);
+    assert.match(output, /http:\/\/www\.w3\.org\/2000\/svg/);
+    assert.doesNotMatch(
+        output,
+        /https:\/\/proxy\.example\/default\/http\/www\.w3\.org/
+    );
+});

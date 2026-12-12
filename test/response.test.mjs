@@ -62,6 +62,31 @@ test("legacy charset bodies are passed through instead of being relabelled", asy
     assert.match(response.headers.get("content-type"), /shift_jis/);
 });
 
+test("HTML charset metadata is honoured after the first 4 KiB", async () => {
+    const original = new TextEncoder().encode(
+        "<html><head>" +
+            " ".repeat(5 * 1024) +
+            '<meta charset="shift_jis"></head><body>plain</body></html>'
+    );
+    const upstream = new Response(original, {
+        status: 200,
+        headers: {
+            "Content-Type": "text/html",
+            "Content-Length": String(original.byteLength)
+        }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/legacy-meta"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), original);
+});
+
 test("combined MIME types containing JSON are not rewritten as JavaScript", async () => {
     const original = '{"CookieSPAEnabled":true}';
     const upstream = new Response(original, {
