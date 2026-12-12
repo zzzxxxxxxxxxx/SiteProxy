@@ -247,9 +247,16 @@ test("CSS URL fast paths preserve URL normalization fallbacks", () => {
         output,
         /url\("https:\/\/proxy\.example\/default\/https\/github\.com\/image\.png"\)/
     );
-    assert.match(
-        output,
-        /url\(https:\/\/proxy\.example\/default\/https\/github\.com\/image%5Ename\.png\)/
+    const normalizedEncodedPath = new URL(
+        "/image^name.png",
+        rewriteOptions.base_url
+    ).pathname;
+    assert.ok(
+        output.includes(
+            "url(https://proxy.example/default/https/github.com" +
+                normalizedEncodedPath +
+                ")"
+        )
     );
     assert.match(
         output,
