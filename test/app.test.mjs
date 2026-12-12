@@ -19,6 +19,24 @@ test("token homepage and client script are served", async () => {
     assert.match(home.headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.equal(home.headers.get("x-content-type-options"), "nosniff");
     assert.ok(home.headers.get("x-siteproxy-request-id"));
+    const homeHtml = await home.text();
+    assert.match(
+        homeHtml,
+        /href="https:\/\/www\.google\.com\/"[^>]*>Google<\/a>/
+    );
+    assert.match(
+        homeHtml,
+        /href="https:\/\/www\.bing\.com\/"[^>]*>Bing<\/a>/
+    );
+    assert.match(
+        homeHtml,
+        /href="https:\/\/www\.google\.com\/maps\/"[^>]*>Google Maps<\/a>/
+    );
+    assert.match(homeHtml, /id="toggle-homepage-editor"/);
+    assert.match(homeHtml, /id="homepage-editor-status"/);
+    assert.match(homeHtml, /data-editor-action|createEditorButton/);
+    assert.doesNotMatch(homeHtml, />Yahoo<\/a>/);
+    assert.doesNotMatch(homeHtml, />Brave Search<\/a>/);
 
     const client = await appFetch(
         new Request("http://localhost/default/siteproxy-response-injected.js")

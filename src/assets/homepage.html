@@ -121,6 +121,151 @@
             background-color: #333333;
         }
 
+        .homepage-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            margin: -20px 0 24px 0;
+        }
+
+        .toolbar-button,
+        .editor-button {
+            padding: 7px 12px;
+            font: inherit;
+            color: #a89e84;
+            cursor: pointer;
+            border: 2px solid #a89e84;
+            background-color: #eee8d5;
+            border-radius: 3px;
+        }
+
+        .toolbar-button:hover,
+        .editor-button:hover {
+            background-color: #e4dcc3;
+        }
+
+        .toolbar-button:disabled,
+        .editor-button:disabled {
+            cursor: default;
+            opacity: 0.45;
+        }
+
+        .dark-mode .toolbar-button,
+        .dark-mode .editor-button {
+            color: #dddddd;
+            border-color: #777777;
+            background-color: #333333;
+        }
+
+        .dark-mode .toolbar-button:hover,
+        .dark-mode .editor-button:hover {
+            background-color: #444444;
+        }
+
+        .homepage-category {
+            margin-bottom: 8px;
+        }
+
+        .category-heading {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .bookmark-mark {
+            margin-right: 8px;
+            font-size: 13px;
+        }
+
+        .editor-status {
+            margin: -10px 0 18px 0;
+            padding: 8px 10px;
+            border-left: 4px solid #a89e84;
+            background-color: #eee8d5;
+        }
+
+        .editor-status.error {
+            color: #8b1e1e;
+            border-color: #8b1e1e;
+            background-color: #f5dddd;
+        }
+
+        .dark-mode .editor-status {
+            background-color: #333333;
+        }
+
+        .dark-mode .editor-status.error {
+            color: #ffb4b4;
+            border-color: #ffb4b4;
+            background-color: #3d2222;
+        }
+
+        .editor-category {
+            margin: 18px 0;
+            padding: 14px;
+            border: 1px solid #a89e84;
+            border-radius: 4px;
+        }
+
+        .dark-mode .editor-category {
+            border-color: #777777;
+        }
+
+        .editor-category-header {
+            display: grid;
+            grid-template-columns: auto minmax(160px, 1fr) auto;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .editor-category-label {
+            white-space: nowrap;
+        }
+
+        .editor-site {
+            display: grid;
+            grid-template-columns: minmax(120px, 1fr) minmax(220px, 2fr) auto;
+            gap: 8px;
+            align-items: center;
+            margin-top: 10px;
+        }
+
+        .editor-input {
+            width: 100%;
+            padding: 8px;
+            font: inherit;
+            color: #a89e84;
+            border: 1px solid #a89e84;
+            border-radius: 3px;
+            background-color: #f5f5f5;
+            box-sizing: border-box;
+        }
+
+        .dark-mode .editor-input {
+            color: #ffffff;
+            border-color: #777777;
+            background-color: #333333;
+        }
+
+        .editor-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .editor-button-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .editor-empty {
+            opacity: 0.75;
+            margin-top: 10px;
+        }
+
         .footer {
             position: relative;
             width: 100%;
@@ -135,6 +280,17 @@
 
         .dark-mode a {
             color: #dddddd;
+        }
+
+        @media (max-width: 700px) {
+            .container {
+                width: 92%;
+            }
+
+            .editor-category-header,
+            .editor-site {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
@@ -160,19 +316,32 @@
         <div class="websites">
             <input type="text" class="search-box" placeholder="输入要访问的网址。。。" />
         </div>
-        <h3>搜索引擎</h3>
-        <hr>
-        <div class="websites">
-            <div><a class="website" href="https://duckduckgo.com" target="_blank">DuckDuckGo</a></div>
-            <div><a class="website" href="https://search.yahoo.com" target="_blank">Yahoo</a></div>
-            <div><a class="website" href="https://search.brave.com" target="_blank">Brave Search</a></div>
+        <div class="homepage-toolbar">
+            <button id="toggle-homepage-editor" class="toolbar-button" type="button">编辑主页</button>
+            <button id="cancel-homepage-editing" class="toolbar-button" type="button" hidden>取消</button>
+            <button id="reset-homepage" class="toolbar-button" type="button" hidden>恢复默认</button>
         </div>
-        <h3>常用网站</h3>
-        <hr>
-        <div class="websites">
-            <div><a class="website" href="https://duck.ai/" target="_blank">Duck.ai</a></div>
-            <div><a class="website" href="https://github.com" target="_blank">GitHub</a></div>
-            <div><a class="website" href="https://zh.wikipedia.org/" target="_blank">Wikipedia</a></div>
+        <div id="homepage-editor-status" class="editor-status" role="status" aria-live="polite" hidden></div>
+        <div id="homepage-categories">
+            <section class="homepage-category" data-category-id="search-engines">
+                <h3 class="category-title">搜索引擎</h3>
+                <hr>
+                <div class="websites">
+                    <a class="website" href="https://www.google.com/" data-url="https://www.google.com/" target="_blank" rel="noopener noreferrer">Google</a>
+                    <a class="website" href="https://www.bing.com/" data-url="https://www.bing.com/" target="_blank" rel="noopener noreferrer">Bing</a>
+                    <a class="website" href="https://duckduckgo.com" data-url="https://duckduckgo.com/" target="_blank" rel="noopener noreferrer">DuckDuckGo</a>
+                </div>
+            </section>
+            <section class="homepage-category" data-category-id="common-sites">
+                <h3 class="category-title">常用网站</h3>
+                <hr>
+                <div class="websites">
+                    <a class="website" href="https://duck.ai/" data-url="https://duck.ai/" target="_blank" rel="noopener noreferrer">Duck.ai</a>
+                    <a class="website" href="https://www.google.com/maps/" data-url="https://www.google.com/maps/" target="_blank" rel="noopener noreferrer">Google Maps</a>
+                    <a class="website" href="https://github.com" data-url="https://github.com/" target="_blank" rel="noopener noreferrer">GitHub</a>
+                    <a class="website" href="https://zh.wikipedia.org/" data-url="https://zh.wikipedia.org/" target="_blank" rel="noopener noreferrer">Wikipedia</a>
+                </div>
+            </section>
         </div>
     </div>
     <script>
@@ -206,12 +375,497 @@
             }
         }
 
-        document.querySelectorAll('.website, .logo a').forEach((link) => {
-            const href = link.getAttribute('href');
-            if (href) {
-                link.setAttribute('href', toProxyUrl(href));
+        const homepageCategories = document.querySelector('#homepage-categories');
+        const homepageStatus = document.querySelector('#homepage-editor-status');
+        const toggleHomepageEditor = document.querySelector('#toggle-homepage-editor');
+        const cancelHomepageEditing = document.querySelector('#cancel-homepage-editing');
+        const resetHomepage = document.querySelector('#reset-homepage');
+        const HOMEPAGE_STORAGE_PREFIX = 'siteproxy.homepage.v1:';
+
+        function cloneHomepageConfig(config) {
+            return {
+                categories: config.categories.map((category) => ({
+                    name: category.name,
+                    sites: category.sites.map((site) => ({
+                        name: site.name,
+                        url: site.url
+                    }))
+                }))
+            };
+        }
+
+        function normalizeHomepageUrl(input) {
+            const text = String(input || '').trim();
+            if (!text) {
+                return '';
+            }
+            try {
+                const target = new URL(
+                    /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : 'https://' + text
+                );
+                if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+                    return '';
+                }
+                return target.href;
+            } catch (error) {
+                return '';
+            }
+        }
+
+        function normalizeStoredHomepageConfig(value) {
+            if (!value || !Array.isArray(value.categories)) {
+                return null;
+            }
+            const categories = value.categories
+                .map((category) => {
+                    const name = String(category && category.name || '').trim();
+                    const sites = Array.isArray(category && category.sites)
+                        ? category.sites
+                              .map((site) => {
+                                  const siteName = String(site && site.name || '').trim();
+                                  const url = normalizeHomepageUrl(site && site.url);
+                                  return siteName && url ? { name: siteName, url: url } : null;
+                              })
+                              .filter(Boolean)
+                        : [];
+                    return name ? { name: name, sites: sites } : null;
+                })
+                .filter(Boolean);
+            return { categories: categories };
+        }
+
+        function readDefaultHomepageConfig() {
+            const categories = [];
+            homepageCategories.querySelectorAll('.homepage-category').forEach((category) => {
+                const name = category.querySelector('.category-title').textContent.trim();
+                const sites = [];
+                category.querySelectorAll('.website').forEach((link) => {
+                    const url = normalizeHomepageUrl(link.dataset.url || link.getAttribute('href'));
+                    if (url) {
+                        sites.push({
+                            name: link.textContent.trim(),
+                            url: url
+                        });
+                    }
+                });
+                if (name) {
+                    categories.push({ name: name, sites: sites });
+                }
+            });
+            return { categories: categories };
+        }
+
+        function homepageStorageKey() {
+            return HOMEPAGE_STORAGE_PREFIX + getProxyRoot();
+        }
+
+        function loadHomepageConfig() {
+            try {
+                const stored = localStorage.getItem(homepageStorageKey());
+                const parsed = stored ? JSON.parse(stored) : null;
+                const normalized = normalizeStoredHomepageConfig(parsed);
+                if (normalized) {
+                    return normalized;
+                }
+            } catch (error) {
+                // Fall back to the built-in navigation.
+            }
+            return cloneHomepageConfig(defaultHomepageConfig);
+        }
+
+        function storeHomepageConfig(config) {
+            try {
+                localStorage.setItem(homepageStorageKey(), JSON.stringify(config));
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        function showHomepageStatus(message, isError = false) {
+            homepageStatus.textContent = message;
+            homepageStatus.classList.toggle('error', isError);
+            homepageStatus.hidden = !message;
+        }
+
+        function applyProxiedLinks() {
+            document.querySelectorAll('.website[href], .logo a[href]').forEach((link) => {
+                const href = link.getAttribute('href');
+                if (href) {
+                    link.setAttribute('href', toProxyUrl(href));
+                }
+            });
+        }
+
+        function createEditorButton(label, action, categoryIndex, siteIndex, disabled = false) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'editor-button';
+            button.textContent = label;
+            button.dataset.editorAction = action;
+            button.disabled = disabled;
+            if (categoryIndex !== undefined) {
+                button.dataset.categoryIndex = String(categoryIndex);
+            }
+            if (siteIndex !== undefined) {
+                button.dataset.siteIndex = String(siteIndex);
+            }
+            return button;
+        }
+
+        function createEditorInput(field, value, placeholder, ariaLabel) {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'editor-input';
+            input.dataset.field = field;
+            input.value = value;
+            input.placeholder = placeholder;
+            input.setAttribute('aria-label', ariaLabel);
+            return input;
+        }
+
+        function renderHomepageView() {
+            const fragment = document.createDocumentFragment();
+            currentHomepageConfig.categories.forEach((category) => {
+                const section = document.createElement('section');
+                section.className = 'homepage-category';
+
+                const heading = document.createElement('h3');
+                heading.className = 'category-title';
+                heading.textContent = category.name;
+                section.append(heading, document.createElement('hr'));
+
+                const sites = document.createElement('div');
+                sites.className = 'websites';
+                category.sites.forEach((site) => {
+                    const link = document.createElement('a');
+                    link.className = 'website';
+                    link.textContent = site.name;
+                    link.dataset.url = site.url;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    const url = normalizeHomepageUrl(site.url);
+                    if (url) {
+                        link.href = toProxyUrl(url);
+                    } else {
+                        link.href = '#';
+                        link.setAttribute('aria-disabled', 'true');
+                    }
+                    sites.append(link);
+                });
+                if (category.sites.length === 0) {
+                    const empty = document.createElement('span');
+                    empty.className = 'editor-empty';
+                    empty.textContent = '此分类暂无网站';
+                    sites.append(empty);
+                }
+                section.append(sites);
+                fragment.append(section);
+            });
+            homepageCategories.replaceChildren(fragment);
+            applyProxiedLinks();
+        }
+
+        function renderHomepageEditor() {
+            const fragment = document.createDocumentFragment();
+            workingHomepageConfig.categories.forEach((category, categoryIndex) => {
+                const section = document.createElement('section');
+                section.className = 'editor-category';
+                section.dataset.categoryIndex = String(categoryIndex);
+
+                const header = document.createElement('div');
+                header.className = 'editor-category-header';
+                const label = document.createElement('span');
+                label.className = 'editor-category-label';
+                label.textContent = '分类 ' + (categoryIndex + 1);
+                const nameInput = createEditorInput(
+                    'category-name',
+                    category.name,
+                    '分类名称',
+                    '分类 ' + (categoryIndex + 1) + ' 名称'
+                );
+                const categoryActions = document.createElement('div');
+                categoryActions.className = 'editor-button-row';
+                categoryActions.append(
+                    createEditorButton(
+                        '上移',
+                        'category-up',
+                        categoryIndex,
+                        undefined,
+                        categoryIndex === 0
+                    ),
+                    createEditorButton(
+                        '下移',
+                        'category-down',
+                        categoryIndex,
+                        undefined,
+                        categoryIndex === workingHomepageConfig.categories.length - 1
+                    ),
+                    createEditorButton('删除分类', 'category-delete', categoryIndex)
+                );
+                header.append(label, nameInput, categoryActions);
+                section.append(header);
+
+                category.sites.forEach((site, siteIndex) => {
+                    const row = document.createElement('div');
+                    row.className = 'editor-site';
+                    row.dataset.siteIndex = String(siteIndex);
+                    row.append(
+                        createEditorInput(
+                            'site-name',
+                            site.name,
+                            '网站名称',
+                            '分类 ' + (categoryIndex + 1) + ' 网站 ' + (siteIndex + 1) + ' 名称'
+                        ),
+                        createEditorInput(
+                            'site-url',
+                            site.url,
+                            'https://example.com/',
+                            '分类 ' + (categoryIndex + 1) + ' 网站 ' + (siteIndex + 1) + ' 网址'
+                        )
+                    );
+                    const siteActions = document.createElement('div');
+                    siteActions.className = 'editor-button-row';
+                    siteActions.append(
+                        createEditorButton(
+                            '上移',
+                            'site-up',
+                            categoryIndex,
+                            siteIndex,
+                            siteIndex === 0
+                        ),
+                        createEditorButton(
+                            '下移',
+                            'site-down',
+                            categoryIndex,
+                            siteIndex,
+                            siteIndex === category.sites.length - 1
+                        ),
+                        createEditorButton('移除', 'site-delete', categoryIndex, siteIndex)
+                    );
+                    row.append(siteActions);
+                    section.append(row);
+                });
+
+                if (category.sites.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'editor-empty';
+                    empty.textContent = '此分类暂无网站';
+                    section.append(empty);
+                }
+                const actions = document.createElement('div');
+                actions.className = 'editor-actions';
+                actions.append(
+                    createEditorButton('添加网站', 'add-site', categoryIndex)
+                );
+                section.append(actions);
+                fragment.append(section);
+            });
+
+            const globalActions = document.createElement('div');
+            globalActions.className = 'editor-actions';
+            globalActions.append(createEditorButton('添加分类', 'add-category'));
+            fragment.append(globalActions);
+            homepageCategories.replaceChildren(fragment);
+        }
+
+        function updateHomepageEditorControls() {
+            toggleHomepageEditor.textContent = homepageEditing ? '完成' : '编辑主页';
+            cancelHomepageEditing.hidden = !homepageEditing;
+            resetHomepage.hidden = !homepageEditing;
+        }
+
+        function beginHomepageEditing() {
+            workingHomepageConfig = cloneHomepageConfig(currentHomepageConfig);
+            homepageEditing = true;
+            renderHomepageEditor();
+            updateHomepageEditorControls();
+            showHomepageStatus('');
+        }
+
+        function cancelHomepageEditingChanges() {
+            homepageEditing = false;
+            workingHomepageConfig = null;
+            renderHomepageView();
+            updateHomepageEditorControls();
+            showHomepageStatus('');
+        }
+
+        function validateHomepageConfig() {
+            const categories = [];
+            for (let categoryIndex = 0; categoryIndex < workingHomepageConfig.categories.length; categoryIndex++) {
+                const category = workingHomepageConfig.categories[categoryIndex];
+                const categoryName = category.name.trim();
+                if (!categoryName) {
+                    return { error: '第 ' + (categoryIndex + 1) + ' 个分类名称不能为空。' };
+                }
+                const sites = [];
+                for (let siteIndex = 0; siteIndex < category.sites.length; siteIndex++) {
+                    const site = category.sites[siteIndex];
+                    const siteName = site.name.trim();
+                    if (!siteName) {
+                        return {
+                            error:
+                                '分类“' +
+                                categoryName +
+                                '”中第 ' +
+                                (siteIndex + 1) +
+                                ' 个网站名称不能为空。'
+                        };
+                    }
+                    const url = normalizeHomepageUrl(site.url);
+                    if (!url) {
+                        return {
+                            error:
+                                '分类“' +
+                                categoryName +
+                                '”中“' +
+                                siteName +
+                                '”的网址无效，仅支持 HTTP 或 HTTPS。'
+                        };
+                    }
+                    sites.push({ name: siteName, url: url });
+                }
+                categories.push({ name: categoryName, sites: sites });
+            }
+            return { config: { categories: categories } };
+        }
+
+        function finishHomepageEditing() {
+            const validation = validateHomepageConfig();
+            if (validation.error) {
+                showHomepageStatus(validation.error, true);
+                return;
+            }
+            currentHomepageConfig = validation.config;
+            homepageEditing = false;
+            workingHomepageConfig = null;
+            renderHomepageView();
+            updateHomepageEditorControls();
+            if (storeHomepageConfig(currentHomepageConfig)) {
+                showHomepageStatus('');
+            } else {
+                showHomepageStatus('配置仅在当前页面生效，浏览器存储不可用。', true);
+            }
+        }
+
+        function resetHomepageConfig() {
+            if (!window.confirm('恢复默认导航？当前自定义配置将被删除。')) {
+                return;
+            }
+            try {
+                localStorage.removeItem(homepageStorageKey());
+            } catch (error) {
+                // The default configuration can still be restored in memory.
+            }
+            currentHomepageConfig = cloneHomepageConfig(defaultHomepageConfig);
+            workingHomepageConfig = cloneHomepageConfig(defaultHomepageConfig);
+            renderHomepageEditor();
+            showHomepageStatus('已恢复默认导航，点击“完成”保存当前结果。');
+        }
+
+        function moveEditorItem(items, index, offset) {
+            const target = index + offset;
+            if (target < 0 || target >= items.length) {
+                return false;
+            }
+            const item = items[index];
+            items[index] = items[target];
+            items[target] = item;
+            return true;
+        }
+
+        const defaultHomepageConfig = readDefaultHomepageConfig();
+        let currentHomepageConfig = loadHomepageConfig();
+        let workingHomepageConfig = null;
+        let homepageEditing = false;
+
+        toggleHomepageEditor.addEventListener('click', () => {
+            if (homepageEditing) {
+                finishHomepageEditing();
+            } else {
+                beginHomepageEditing();
             }
         });
+        cancelHomepageEditing.addEventListener('click', cancelHomepageEditingChanges);
+        resetHomepage.addEventListener('click', resetHomepageConfig);
+        homepageCategories.addEventListener('input', (event) => {
+            const input = event.target.closest('[data-field]');
+            if (!input || !workingHomepageConfig) {
+                return;
+            }
+            const categoryElement = input.closest('.editor-category');
+            const categoryIndex = Number(categoryElement.dataset.categoryIndex);
+            const category = workingHomepageConfig.categories[categoryIndex];
+            if (!category) {
+                return;
+            }
+            if (input.dataset.field === 'category-name') {
+                category.name = input.value;
+                return;
+            }
+            const siteElement = input.closest('.editor-site');
+            const siteIndex = Number(siteElement.dataset.siteIndex);
+            const site = category.sites[siteIndex];
+            if (!site) {
+                return;
+            }
+            if (input.dataset.field === 'site-name') {
+                site.name = input.value;
+            } else if (input.dataset.field === 'site-url') {
+                site.url = input.value;
+            }
+        });
+        homepageCategories.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-editor-action]');
+            if (!button || !workingHomepageConfig) {
+                return;
+            }
+            const action = button.dataset.editorAction;
+            if (action === 'add-category') {
+                workingHomepageConfig.categories.push({ name: '新分类', sites: [] });
+                renderHomepageEditor();
+                return;
+            }
+            const categoryIndex = Number(button.dataset.categoryIndex);
+            const category = workingHomepageConfig.categories[categoryIndex];
+            if (!category) {
+                return;
+            }
+            if (action === 'add-site') {
+                category.sites.push({ name: '', url: '' });
+                renderHomepageEditor();
+                return;
+            }
+            if (action === 'category-up' || action === 'category-down') {
+                moveEditorItem(
+                    workingHomepageConfig.categories,
+                    categoryIndex,
+                    action === 'category-up' ? -1 : 1
+                );
+                renderHomepageEditor();
+                return;
+            }
+            if (action === 'category-delete') {
+                workingHomepageConfig.categories.splice(categoryIndex, 1);
+                renderHomepageEditor();
+                return;
+            }
+            const siteIndex = Number(button.dataset.siteIndex);
+            if (action === 'site-up' || action === 'site-down') {
+                moveEditorItem(category.sites, siteIndex, action === 'site-up' ? -1 : 1);
+                renderHomepageEditor();
+                return;
+            }
+            if (action === 'site-delete') {
+                category.sites.splice(siteIndex, 1);
+                renderHomepageEditor();
+            }
+        });
+
+        renderHomepageView();
+        updateHomepageEditorControls();
+
         window.addEventListener('load', () => {
             const theme = localStorage.getItem('theme');
             if (theme === 'dark-mode') {
