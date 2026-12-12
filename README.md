@@ -40,7 +40,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
 - **响应头清洗**：删除会在代理域名上产生作用的 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP 等目标响应头。
 - **请求诊断**：每个请求返回 `X-SiteProxy-Request-Id`；页面出现网络失败时显示可展开的 SiteProxy 诊断按钮。
-- **内置首页**：访问 `{proxy_url}{token_prefix}` 可以打开带明暗主题的导航页；可在浏览器中按 token 路径独立添加、删除和排序网站与分类，配置保存在本地 `localStorage`。
+- **内置首页**：访问 `{proxy_url}{token_prefix}` 可以打开自动跟随浏览器明暗主题的导航页；可在浏览器中按 token 路径独立添加、删除和排序网站与分类，配置保存在本地 `localStorage`。
 - **无站点特判**：不内置针对具体域名、登录流程或页面结构的兼容补丁。
 
 ## 部署

@@ -51,3 +51,15 @@ test("homepage editor validates URLs and renders user content as text", () => {
     );
     assert.doesNotMatch(homepageSource, /还没有分类，请点击“编辑主页”添加。/);
 });
+
+test("homepage theme follows browser color preferences", () => {
+    assert.match(
+        homepageSource,
+        /window\.matchMedia\('\(prefers-color-scheme: dark\)'\)/
+    );
+    assert.match(
+        homepageSource,
+        /browserDarkMode\.addEventListener\('change', handleBrowserThemeChange\)/
+    );
+    assert.doesNotMatch(homepageSource, /localStorage\.(?:getItem|setItem)\('theme'/);
+});
