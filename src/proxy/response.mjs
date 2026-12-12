@@ -43,6 +43,15 @@ function rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) {
     }
     const isOriginOnly =
         parsed.pathname === "/" && !parsed.search && !parsed.hash;
+    const isIncompleteHost = parsed.hostname.endsWith(".");
+    if (isOriginOnly && isIncompleteHost) {
+        return (
+            proxyUrlPrefix +
+            parsed.protocol.slice(0, -1) +
+            "/" +
+            parsed.host
+        );
+    }
     return isOriginOnly
         ? proxyOrigin
         : proxyUrlPrefix +

@@ -247,6 +247,30 @@ test("JavaScript URL literals use the proxy origin without changing URL paths", 
     );
 });
 
+test("incomplete JavaScript URL hosts remain valid when concatenated", async () => {
+    const upstream = new Response(
+        'const host = "https://open." + environment + ".bbc.co.uk";',
+        {
+            status: 200,
+            headers: { "Content-Type": "application/javascript" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/player.js"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /const host = "https:\/\/proxy\.example\/default\/https\/open\." \+ environment \+ "\.bbc\.co\.uk";/
+    );
+});
+
 test("escaped JavaScript URL literals are rewritten", async () => {
     const upstream = new Response(
         '<html><head></head><body><script>init("[\\x22https://example.com:443\\x22,\\x22https://cdn.example/a?q=1\\x22]")</script></body></html>',
