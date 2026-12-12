@@ -62,4 +62,6 @@ test("homepage theme follows browser color preferences", () => {
         /browserDarkMode\.addEventListener\('change', handleBrowserThemeChange\)/
     );
     assert.doesNotMatch(homepageSource, /localStorage\.(?:getItem|setItem)\('theme'/);
+    assert.doesNotMatch(homepageSource, /class="theme-toggle"/);
+    assert.doesNotMatch(homepageSource, /themeToggle\.addEventListener/);
 });
