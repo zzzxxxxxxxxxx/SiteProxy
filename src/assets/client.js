@@ -193,6 +193,11 @@
                             input = input.href;
                         } else if (input instanceof URL) {
                             input = input.href;
+                        } else if (
+                            typeof TrustedScriptURL !== "undefined" &&
+                            input instanceof TrustedScriptURL
+                        ) {
+                            input = String(input);
                         }
                         if (typeof input !== "string") {
                             return originalValue;

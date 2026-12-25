@@ -72,12 +72,25 @@ function rewriteJavaScriptURLStrings(
     if (!code.includes("http://") && !code.includes("https://")) {
         return code;
     }
+    if (hasAnchoredOriginPattern(code)) {
+        return code;
+    }
     return code.replace(
         /(["'])(https?:\/\/[^"'\\\s]+)\1/g,
         (match, quote, urlValue) =>
             quote +
             rewriteProxyURLValue(urlValue, proxyUrlPrefix, proxyOrigin) +
             quote
+    );
+}
+function hasAnchoredOriginPattern(code) {
+    return (
+        code.includes("^https?:\\/\\/") ||
+        code.includes("^https?:\\\\/\\\\/") ||
+        code.includes("^https?://") ||
+        code.includes("^http:\\/\\/") ||
+        code.includes("^http:\\\\/\\\\/") ||
+        code.includes("^http://")
     );
 }
 function isExecutableInlineScript(openTag) {
@@ -1055,12 +1068,17 @@ async function rewriteResponseBody(
         }
         if (isJavaScript) {
             decodedBody = rewriteWindowLocation(decodedBody);
-            decodedBody = rewriteJavaScriptURLStrings(
-                decodedBody,
-                proxyUrlPrefix
-            );
+            if (!hasAnchoredOriginPattern(decodedBody)) {
+                decodedBody = rewriteJavaScriptURLStrings(
+                    decodedBody,
+                    proxyUrlPrefix
+                );
+            }
         }
-        if (isHtml || isJavaScript) {
+        if (
+            isHtml ||
+            (isJavaScript && !hasAnchoredOriginPattern(decodedBody))
+        ) {
             decodedBody = rewriteEscapedJavaScriptURLStrings(
                 decodedBody,
                 proxyUrlPrefix

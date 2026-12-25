@@ -274,3 +274,11 @@ test("dynamic DOM hooks rewrite frames, namespaced URLs, and injected CSS", () =
     assert.match(clientSource, /Object\.defineProperty\(Node\.prototype, "textContent"/);
     assert.match(clientSource, /String\(this\.tagName\)\.toLowerCase\(\) === "style"[\s\S]*?rewriteCssText\(markup\)/);
 });
+
+test("TrustedScriptURL values are rewritten like URL strings", () => {
+    assert.match(
+        clientSource,
+        /typeof TrustedScriptURL !== "undefined" &&\s*input instanceof TrustedScriptURL/
+    );
+    assert.match(clientSource, /input = String\(input\);/);
+});

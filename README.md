@@ -200,7 +200,7 @@ Hono 应用（workerd / Cloudflare Worker）
 ### 响应改写要点
 
 - **HTML**：改写 `src`、`href`、`action`、`formaction`、`poster`、`srcset`、`imagesrcset`、内联样式里的 `url(...)` 等 URL；重写 import map 的导入值、URL 形式的键和 scope，重写 speculation rules 的预取/预渲染 URL，并移除 import map 中失效的 `integrity`；改写 `<meta http-equiv="refresh">` 的目标地址。移除 `<script>`/`<link>` 的 SRI `integrity` 属性，并注入引导脚本；注入点按标签扫描并跳过注释与原始文本元素，不会把脚本字符串或注释里的 `<head>` 当作真实标签。动态插入或修改的节点会由客户端 DOM Hook 继续处理。
-- **JavaScript**：用一个轻量词法扫描器替换 `location` 标识符、`window.location` 赋值等，跳过字符串、注释和正则字面量，并递归处理模板字符串中的表达式；同时插入 location guard，避免脚本在注入前读取代理地址。
+- **JavaScript**：用一个轻量词法扫描器替换 `location` 标识符、`window.location` 赋值等，跳过字符串、注释和正则字面量，并递归处理模板字符串中的表达式；同时插入 location guard，避免脚本在注入前读取代理地址。绝对 URL 字符串会被改写为代理地址，但若脚本本身包含 `^https?://` 形式的 origin 校验（例如 Google 的 gapi 加载器），则保留这些字面量，交给浏览器端 DOM Hook 在真正设置 URL 时改写，避免破坏脚本自己的 origin 校验。客户端 URL 改写也会识别 Trusted Types 的 `TrustedScriptURL`。
 - **CSS**：改写 `url(...)` 和 `@import "..."`，不替换标识符；浏览器端还会处理 `CSSStyleDeclaration`、`CSSStyleSheet` 和 `<style>` 文本中的动态 URL。
 - **字符集**：优先按 BOM 和 HTTP `Content-Type` 判断，其次读取 HTML meta 或 CSS `@charset`；支持的 GBK、Shift_JIS、windows-1252 等传统字符集会被解码、改写并统一重新编码为 UTF-8，同时更新响应头、HTML meta 和 CSS `@charset`。运行时不支持的字符集保持原字节透传，不做错误标记。
 - **下载与 Range**：`Content-Disposition: attachment`、HEAD、Range 和 206 响应不注入页面，保留原始字节、长度和范围头。

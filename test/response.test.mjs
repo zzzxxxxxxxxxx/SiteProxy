@@ -425,6 +425,35 @@ test("JavaScript URL literals use the proxy origin without changing URL paths", 
     );
 });
 
+test("origin-pinning JavaScript keeps native URL literals", async () => {
+    const upstream = new Response(
+        'const check = /^https?:\\/\\/[a-z0-9_.-]+\\.google(rs)?\\.com(:\\d+)?\\//; const origin = "https://apis.google.com"; const loader = "https://apis.google.com/js/googleapis.proxy.js";',
+        {
+            status: 200,
+            headers: { "Content-Type": "application/javascript" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://apis.google.com/js/client.js"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(body, /"https:\/\/apis\.google\.com"/);
+    assert.match(
+        body,
+        /"https:\/\/apis\.google\.com\/js\/googleapis\.proxy\.js"/
+    );
+    assert.equal(
+        body.includes("proxy.example/default/https/apis.google.com"),
+        false
+    );
+});
+
 test("incomplete JavaScript URL hosts remain valid when concatenated", async () => {
     const upstream = new Response(
         'const host = "https://open." + environment + ".bbc.co.uk";',
