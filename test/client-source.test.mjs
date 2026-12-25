@@ -19,10 +19,21 @@ test("fetch preserves a Request body when init overrides headers", () => {
     );
     assert.match(
         clientSource,
-        /const combinedRequest = new Request\(input, combinedInit\);\s*requestInput = new Request\(\s*window\.urlMeta\.rewrite\(combinedRequest\.url\),\s*combinedRequest\s*\);/
+        /const combinedRequest = new Request\(input, combinedInit\);\s*const rewrittenUrl = window\.urlMeta\.rewrite\(combinedRequest\.url\);/
     );
-    assert.match(clientSource, /if \(requestIncludesInit\) \{\s*args\.length = 1;\s*\}/);
+    assert.match(
+        clientSource,
+        /if \(combinedRequest\.body\) \{\s*return combinedRequest\.arrayBuffer\(\)\.then\(\(body\) => \{\s*return Reflect\.apply\(callback, thisArg, \[\s*rewrittenUrl,\s*\{ \.\.\.requestInit, body: body \}\s*\]\);\s*\}\);\s*\}/
+    );
+    assert.match(
+        clientSource,
+        /return Reflect\.apply\(callback, thisArg, \[rewrittenUrl, requestInit\]\);/
+    );
     assert.equal(clientSource.includes("new Request(window.urlMeta.rewrite(input.url), init || input)"), false);
+    assert.doesNotMatch(
+        clientSource,
+        /new Request\(\s*window\.urlMeta\.rewrite\(combinedRequest\.url\),\s*combinedRequest\s*\)/
+    );
 });
 
 test("WebSocket client restores the target URL and normalizes already-proxied URLs", () => {

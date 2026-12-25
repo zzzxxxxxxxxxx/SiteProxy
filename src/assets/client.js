@@ -938,7 +938,6 @@
                                 headers.set("siteproxy-real-referer", referer);
                                 headers.set("siteproxy-window-location-pathname", window.___location.pathname);
                                 let requestInput = input;
-                                let requestIncludesInit = false;
                                 try {
                                     if (typeof input === "string") {
                                         requestInput = window.urlMeta.rewrite(input);
@@ -947,22 +946,37 @@
                                             ? { ...init, headers: headers }
                                             : { headers: headers };
                                         const combinedRequest = new Request(input, combinedInit);
-                                        requestInput = new Request(
-                                            window.urlMeta.rewrite(combinedRequest.url),
-                                            combinedRequest
-                                        );
-                                        requestIncludesInit = true;
+                                        const rewrittenUrl = window.urlMeta.rewrite(combinedRequest.url);
+                                        const requestInit = {
+                                            method: combinedRequest.method,
+                                            headers: combinedRequest.headers,
+                                            mode: combinedRequest.mode,
+                                            credentials: combinedRequest.credentials,
+                                            cache: combinedRequest.cache,
+                                            redirect: combinedRequest.redirect,
+                                            referrer: combinedRequest.referrer,
+                                            referrerPolicy: combinedRequest.referrerPolicy,
+                                            integrity: combinedRequest.integrity,
+                                            keepalive: combinedRequest.keepalive,
+                                            signal: combinedRequest.signal
+                                        };
+                                        if (combinedRequest.body) {
+                                            return combinedRequest.arrayBuffer().then((body) => {
+                                                return Reflect.apply(callback, thisArg, [
+                                                    rewrittenUrl,
+                                                    { ...requestInit, body: body }
+                                                ]);
+                                            });
+                                        }
+                                        return Reflect.apply(callback, thisArg, [rewrittenUrl, requestInit]);
                                     } else if (input instanceof URL) {
                                         requestInput = window.urlMeta.rewrite(input.href);
                                     }
                                 } catch (error) {
                                     requestInput = input;
-                                    requestIncludesInit = false;
                                 }
                                 args[0] = requestInput;
-                                if (requestIncludesInit) {
-                                    args.length = 1;
-                                } else if (init) {
+                                if (init) {
                                     init.headers = headers;
                                 } else {
                                     args[1] = {
