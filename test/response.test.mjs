@@ -247,6 +247,33 @@ test("subresource responses do not overwrite the document target cookie", async 
     assert.equal(response.headers.get("set-cookie"), null);
 });
 
+test("document responses bind target cookies to the current token", async () => {
+    const upstream = new Response("<html><head></head><body>ok</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        {
+            proxy_url: "https://proxy.example",
+            token_prefix: "/your-password/"
+        }
+    );
+    const tokenCookies = response.headers
+        .getSetCookie()
+        .filter((value) => value.startsWith("proxy_real_token="));
+    assert.equal(tokenCookies.length, 1);
+    assert.match(
+        tokenCookies[0],
+        /^proxy_real_token=%2Fyour-password%2F; Path=\/; HttpOnly; SameSite=Lax$/
+    );
+});
+
 test("JavaScript URL literals use the proxy origin without changing URL paths", async () => {
     const upstream = new Response(
         'const origin = "https://example.com:443"; const endpoint = "https://cdn.example/path?q=1";',

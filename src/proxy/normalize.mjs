@@ -5,7 +5,7 @@
  * /{token}/{protocol}/{host}/... form. It does not fetch anything itself.
  */
 import { getConfig } from "../config.mjs";
-import { parseProtocolHost } from "./cookies.mjs";
+import { hasValidProxyToken, parseProtocolHost } from "./cookies.mjs";
 import { targetFromProxyReferer } from "./referer.mjs";
 
 var parseCookieStringSimple = (cookieString) => {
@@ -102,7 +102,11 @@ var normalizeProxyRequest = async (context, next) => {
         let cookieValues = parseCookieStringSimple(context.req.raw.headers.get("cookie") || "");
         cookieProtocol = cookieValues.proxy_real_protocol;
         cookieHost = cookieValues.proxy_real_host;
-        if (cookieProtocol && cookieHost) {
+        if (
+            hasValidProxyToken(cookieValues, config.token_prefix) &&
+            cookieProtocol &&
+            cookieHost
+        ) {
             let targetPrefix = "" + proxyPrefix + cookieProtocol + "/" + cookieHost;
             let cookieRewrittenUrl = appendFallbackPath(targetPrefix, pathname) + requestUrl.search;
             if (pathname) {

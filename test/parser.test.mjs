@@ -96,7 +96,8 @@ test("canonical redirect preserves a custom password token", async () => {
 test("a bare root path is recovered without creating a double slash", async () => {
     const request = new Request("http://localhost:5006/", {
         headers: {
-            Cookie: "proxy_real_protocol=https; proxy_real_host=example.com"
+            Cookie:
+                "proxy_real_protocol=https; proxy_real_host=example.com; proxy_real_token=%2Fdefault%2F"
         }
     });
     applyWorkerEnv({ token_prefix: "/default/" }, request.url);
@@ -112,6 +113,52 @@ test("a bare root path is recovered without creating a double slash", async () =
     };
     await normalizeProxyRequest(context, async () => {});
     assert.equal(context.req.extractedUrl, "http://localhost:5006/default/https/example.com/");
+});
+
+test("cookie target fallback requires the token cookie for the current token", async () => {
+    for (const tokenCookie of [
+        "",
+        "; proxy_real_token=%2Fother-password%2F",
+        "; proxy_real_token=/your-password/"
+    ]) {
+        const request = new Request("http://localhost:5006/", {
+            headers: {
+                Cookie:
+                    "proxy_real_protocol=https; proxy_real_host=example.com" +
+                    tokenCookie
+            }
+        });
+        applyWorkerEnv({ token_prefix: "/your-password/" }, request.url);
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                extractedUrl: request.url
+            }
+        };
+        await normalizeProxyRequest(context, async () => {});
+        assert.equal(context.req.extractedUrl, request.url);
+    }
+
+    const request = new Request("http://localhost:5006/", {
+        headers: {
+            Cookie:
+                "proxy_real_protocol=https; proxy_real_host=example.com; proxy_real_token=%2Fyour-password%2F"
+        }
+    });
+    applyWorkerEnv({ token_prefix: "/your-password/" }, request.url);
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            extractedUrl: request.url
+        }
+    };
+    await normalizeProxyRequest(context, async () => {});
+    assert.equal(
+        context.req.extractedUrl,
+        "http://localhost:5006/your-password/https/example.com/"
+    );
 });
 
 test("root subresources are recovered from a Referer with any query", async () => {

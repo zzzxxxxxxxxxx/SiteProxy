@@ -8,6 +8,7 @@
 import { getConfig } from "../config.mjs";
 import { buildProxyResponse } from "./response.mjs";
 import {
+    hasValidProxyToken,
     parseProtocolHost,
     parseCookieHeader,
     stripProxyCookies,
@@ -113,10 +114,15 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         }
     }
     if (!requestUrl.pathname.startsWith(tokenPrefix)) {
-        let cookieValues = parseCookieHeader(req.raw.headers.cookie || "");
+        let cookieValues = parseCookieHeader(req.raw.headers.get("cookie") || "");
         let cookieProtocol = cookieValues.proxy_real_protocol;
         let cookieHost = cookieValues.proxy_real_host;
-        if (cookieProtocol && cookieHost && (cookieProtocol === "http" || cookieProtocol === "https")) {
+        if (
+            hasValidProxyToken(cookieValues, tokenPrefix) &&
+            cookieProtocol &&
+            cookieHost &&
+            (cookieProtocol === "http" || cookieProtocol === "https")
+        ) {
             requestUrl.pathname = appendFallbackPath(
                 tokenPrefix + cookieProtocol + "/" + cookieHost,
                 requestUrl.pathname
@@ -129,8 +135,11 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     }
     let pathAfterPrefix = requestUrl.pathname.substring(tokenPrefix.length);
     let { protocol: targetProtocol, host: targetHost } = protocolHostParser(pathAfterPrefix);
-    let fallbackCookieValues = parseCookieHeader(req.raw.headers.cookie || "");
-    if (!targetProtocol || !targetHost) {
+    let fallbackCookieValues = parseCookieHeader(req.raw.headers.get("cookie") || "");
+    if (
+        (!targetProtocol || !targetHost) &&
+        hasValidProxyToken(fallbackCookieValues, tokenPrefix)
+    ) {
         targetProtocol = fallbackCookieValues.proxy_real_protocol;
         targetHost = fallbackCookieValues.proxy_real_host;
     }

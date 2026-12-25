@@ -374,6 +374,12 @@ async function buildProxyResponse(
             "set-cookie",
             "proxy_real_host=" + req.proxy_real_host + "; Path=/; HttpOnly; SameSite=Lax"
         );
+        newResHeaders.append(
+            "set-cookie",
+            "proxy_real_token=" +
+                encodeURIComponent(activeConfig.token_prefix) +
+                "; Path=/; HttpOnly; SameSite=Lax"
+        );
     }
     if (NULL_BODY_STATUSES.has(proxyResponse.status)) {
         newResHeaders.delete("content-length");

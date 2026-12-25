@@ -38,6 +38,14 @@ function parseCookieHeader(cookieHeader) {
     }
     return cookies;
 }
+// The target fallback cookies are only trusted when the request also carries
+// the token cookie issued by this proxy for the current token_prefix.
+function hasValidProxyToken(cookieValues, tokenPrefix) {
+    return (
+        Boolean(tokenPrefix) &&
+        cookieValues.proxy_real_token === encodeURIComponent(tokenPrefix)
+    );
+}
 // Remove internal proxy cookies before forwarding a request upstream.
 function stripProxyCookies(cookieHeader) {
     if (!cookieHeader) {
@@ -178,6 +186,7 @@ function stripProxyHeaders(headers) {
 export {
     parseProtocolHost,
     parseCookieHeader,
+    hasValidProxyToken,
     stripProxyCookies,
     rewriteSetCookie,
     stripProxyHeaders,

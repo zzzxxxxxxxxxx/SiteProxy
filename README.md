@@ -21,7 +21,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **公网路径伪装**：使用非 `/default/` 的 `token_prefix` 时，站点根路径显示通用 nginx 欢迎页，token 范围外的其他路径显示 nginx 404，减少被批量扫描和攻击的暴露面。
 - **完整页面代理**：服务端改写重定向地址和 HTML/CSS 中的 URL，并注入客户端脚本处理 JavaScript 运行时动态生成的 URL。
 - **Service Worker 接管**：浏览器端注册 `siteproxy_service_worker.js`，负责动态请求转发、请求体解码和超大响应头还原。
-- **Cookie 隔离**：把上游网站的 `Set-Cookie` 作用域限制在代理前缀下，并用内部 Cookie 记录当前目标站点。
+- **Cookie 隔离**：把上游网站的 `Set-Cookie` 作用域限制在代理前缀下，并用内部 Cookie 记录当前目标站点；目标站点兜底 Cookie 仅在 token Cookie 匹配当前 `token_prefix` 时生效。
 - **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`。
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：使用 Workers `WebSocketPair`，支持双向消息、子协议、Cookie 和页面真实 `Origin`。
@@ -200,7 +200,7 @@ Hono 应用（workerd / Cloudflare Worker）
 - **下载与 Range**：`Content-Disposition: attachment`、HEAD、Range 和 206 响应不注入页面，保留原始字节、长度和范围头。
 - **HLS/DASH**：改写绝对、协议相对和根相对的分片地址；相对地址交给浏览器自然解析。manifest 超过 2 MB 或解码失败时原样透传。
 - **重定向**：`301/302/303/307/308` 的 `Location` 会被改写回代理前缀。
-- **Cookie**：上游 `Set-Cookie` 的 `Domain` 改为代理域名、`Path` 改为对应的 token 路径，非删除类 Cookie 统一追加 `Max-Age=1800`；响应同时下发 `proxy_real_protocol` 和 `proxy_real_host` 两个内部 Cookie，作为后续请求的目标站点兜底信息。
+- **Cookie**：上游 `Set-Cookie` 的 `Domain` 改为代理域名、`Path` 改为对应的 token 路径，非删除类 Cookie 统一追加 `Max-Age=1800`；响应同时下发 `proxy_real_protocol`、`proxy_real_host` 和 `proxy_real_token` 三个内部 Cookie，作为后续请求的目标站点兜底信息；只有 `proxy_real_token` 与当前 `token_prefix` 匹配时才会采信兜底 Cookie。
 
 ### 实现细节
 

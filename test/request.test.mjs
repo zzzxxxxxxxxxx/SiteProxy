@@ -97,6 +97,94 @@ test("large but valid Cookie headers are forwarded without rejection", async () 
     assert.equal(context.res.status, 200);
 });
 
+test("proxy cookie target fallback requires the token cookie for the current token", async () => {
+    const targets = [
+        {
+            url: "https://proxy.example/assets/app.js",
+            upstreamUrl: "https://example.com/assets/app.js"
+        },
+        {
+            url: "https://proxy.example/default/https/",
+            upstreamUrl: "https://example.com/"
+        }
+    ];
+    for (const target of targets) {
+        for (const tokenCookie of [
+            "",
+            "; proxy_real_token=%2Fother-password%2F"
+        ]) {
+            let fetchCalled = false;
+            let nextCalled = false;
+            const request = new Request(target.url, {
+                headers: {
+                    Cookie:
+                        "proxy_real_protocol=https; proxy_real_host=example.com" +
+                        tokenCookie
+                }
+            });
+            applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+            const context = {
+                req: {
+                    url: request.url,
+                    raw: request,
+                    method: request.method,
+                    extractedUrl: request.url,
+                    header(name) {
+                        return request.headers.get(name);
+                    }
+                }
+            };
+            await proxyRequestMiddleware(
+                context,
+                async () => {
+                    nextCalled = true;
+                },
+                {
+                    fetch: async () => {
+                        fetchCalled = true;
+                        return new Response("ok");
+                    },
+                    responseModification: async () => new Response("ok")
+                }
+            );
+            assert.equal(fetchCalled, false);
+            assert.equal(nextCalled, true);
+        }
+
+        let upstreamUrl = "";
+        const request = new Request(target.url, {
+            headers: {
+                Cookie:
+                    "proxy_real_protocol=https; proxy_real_host=example.com; proxy_real_token=%2Fdefault%2F"
+            }
+        });
+        applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+        const context = {
+            req: {
+                url: request.url,
+                raw: request,
+                method: request.method,
+                extractedUrl: request.url,
+                header(name) {
+                    return request.headers.get(name);
+                }
+            }
+        };
+        await proxyRequestMiddleware(
+            context,
+            async () => {},
+            {
+                fetch: async (url) => {
+                    upstreamUrl = url;
+                    return new Response("ok");
+                },
+                responseModification: async () => new Response("ok")
+            }
+        );
+        assert.equal(upstreamUrl, target.upstreamUrl);
+    }
+});
+
 test("Cloudflare RUM reports are acknowledged without reaching the upstream", async () => {
     const request = new Request(
         "https://proxy.example/default/https/soundcloud.com/cdn-cgi/rum",
