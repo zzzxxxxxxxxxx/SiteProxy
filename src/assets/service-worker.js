@@ -1,8 +1,9 @@
 /*
- * Deobfuscated from siteproxy 2.7.11 (bundle.mjs).
- * Generated with Node 22.14.0 + webcrack 2.15.1 plus a local string-array prepass.
- * This is a reverse-engineered equivalent, not the original source.
- * See README.md in this directory for scope and limitations.
+ * Initially deobfuscated from siteproxy 2.7.11 (bundle.mjs) with Node 22.14.0,
+ * webcrack 2.15.1, and a local string-array prepass.
+ * This is reverse-engineered source, not the original source, and has been
+ * modified since in this fork.
+ * See the repository README.md for scope and limitations.
  */
 var hostMap = {};
 function stripProxyPrefix(url) {

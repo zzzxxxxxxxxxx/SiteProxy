@@ -2,7 +2,7 @@
 
 SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访问者打开形如 `{proxy_url}{token_prefix}{protocol}/{host}/{path}` 的地址后，代理会在服务端取回目标网站的内容，改写其中的链接并注入浏览器端脚本，让页面继续留在代理域名下。项目支持 **Cloudflare Workers**，也支持在 VPS 或容器中使用开源 **workerd** 运行同一份 Worker 产物。
 
-本仓库基于 [netptop/siteproxy](https://github.com/netptop/siteproxy) 2.7.11 重构：
+本仓库基于 [netptop/siteproxy](https://github.com/netptop/siteproxy) 2.7.11 重构，并选择性同步了后续上游修复和功能：
 
 - 服务端按职责拆分到 `src/` 下的多个模块；
 - 原混淆包中的浏览器端脚本 `client.js`、`service-worker.js` 已还原为可读源码并纳入版本管理；
@@ -290,7 +290,7 @@ Hono 应用（workerd / Cloudflare Worker）
 ## 上游与许可
 
 - 上游项目：<https://github.com/netptop/siteproxy>
-- `src/assets/client.js` 与 `src/assets/service-worker.js` 的文件头注明：它们由 siteproxy 2.7.11 的混淆包还原而来，是等价的逆向实现，并非原始源码。
+- `src/assets/client.js` 与 `src/assets/service-worker.js` 最初由 siteproxy 2.7.11 的混淆包还原而来，并非原始源码；当前文件已包含本仓库的后续修改，具体以文件头的来源说明和 Git 历史为准。
 - 本项目以 MIT License 发布，详见 [LICENSE](LICENSE)。
 
 ## 致谢
