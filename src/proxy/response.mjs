@@ -279,6 +279,86 @@ function streamWithPrefix(chunks, reader) {
     });
 }
 
+function hasGzipMagic(chunks) {
+    let first = 0;
+    let second = 0;
+    let found = 0;
+    for (const chunk of chunks) {
+        for (let index = 0; index < chunk.byteLength && found < 2; index += 1) {
+            if (found === 0) {
+                first = chunk[index];
+            } else {
+                second = chunk[index];
+            }
+            found += 1;
+        }
+        if (found === 2) {
+            break;
+        }
+    }
+    return found === 2 && first === 0x1f && second === 0x8b;
+}
+
+function isRuntimeDecodedEncoding(encoding) {
+    const normalized = String(encoding || "").toLowerCase().trim();
+    return normalized === "gzip" || normalized === "x-gzip" || normalized === "br";
+}
+
+// workerd and Cloudflare decode gzip/br bodies before JavaScript sees them, but
+// keep the upstream Content-Encoding and Content-Length headers. Rewritten
+// bodies drop those headers explicitly; streamed bodies need the same care.
+async function normalizeDecodedResponseBody(body, headers) {
+    const encoding = (headers.get("content-encoding") || "").toLowerCase().trim();
+    if (!body || !isRuntimeDecodedEncoding(encoding)) {
+        return body;
+    }
+    if (encoding === "br") {
+        // Brotli has no stable signature to inspect, and clients only request
+        // gzip; if br arrives anyway the runtime has already decoded it.
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+        return body;
+    }
+    if (body instanceof Uint8Array) {
+        if (!hasGzipMagic([body])) {
+            headers.delete("content-encoding");
+            headers.delete("content-length");
+        }
+        return body;
+    }
+    if (typeof body.getReader !== "function") {
+        return body;
+    }
+    const reader = body.getReader();
+    const first = await reader.read();
+    if (first.done) {
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+        return null;
+    }
+    const chunks = [];
+    let length = 0;
+    if (first.value && first.value.byteLength > 0) {
+        chunks.push(first.value);
+        length += first.value.byteLength;
+    }
+    while (length < 2) {
+        const next = await reader.read();
+        if (next.done) {
+            break;
+        }
+        if (next.value && next.value.byteLength > 0) {
+            chunks.push(next.value);
+            length += next.value.byteLength;
+        }
+    }
+    if (!hasGzipMagic(chunks)) {
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+    }
+    return streamWithPrefix(chunks, reader);
+}
+
 async function readBodyWithLimit(response, limit) {
     if (!response.body) {
         return { bytes: new Uint8Array(0), tooLarge: false };
@@ -402,7 +482,11 @@ async function buildProxyResponse(
     const isDownload = /^\s*attachment\b/i.test(contentDisposition);
     const isRange = req.method === "HEAD" || proxyResponse.status === 206 || req.raw.headers.has("range");
     if (isDownload || isRange) {
-        return new Response(req.method === "HEAD" ? null : proxyResponse.body, {
+        let body = req.method === "HEAD" ? null : proxyResponse.body;
+        if (!isRange && body) {
+            body = await normalizeDecodedResponseBody(body, newResHeaders);
+        }
+        return new Response(body, {
             status: proxyResponse.status,
             statusText: proxyResponse.statusText,
             headers: newResHeaders
@@ -422,6 +506,7 @@ async function buildProxyResponse(
         newResHeaders.delete("content-encoding");
         newResHeaders.delete("transfer-encoding");
     }
+    body = await normalizeDecodedResponseBody(body, newResHeaders);
     if (oversizedHeaders && Object.keys(oversizedHeaders).length > 0 && body !== undefined) {
         let bodyBytes;
         if (body instanceof Uint8Array || body instanceof ArrayBuffer) {

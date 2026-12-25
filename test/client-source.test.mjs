@@ -12,6 +12,19 @@ test("history URLs are always converted through the proxy", () => {
     assert.doesNotMatch(clientSource, /__siteproxyRealPath/);
 });
 
+test("fetch preserves a Request body when init overrides headers", () => {
+    assert.match(
+        clientSource,
+        /const combinedInit = init\s*\?\s*\{ \.\.\.init, headers: headers \}\s*:\s*\{ headers: headers \};/
+    );
+    assert.match(
+        clientSource,
+        /const combinedRequest = new Request\(input, combinedInit\);\s*requestInput = new Request\(\s*window\.urlMeta\.rewrite\(combinedRequest\.url\),\s*combinedRequest\s*\);/
+    );
+    assert.match(clientSource, /if \(requestIncludesInit\) \{\s*args\.length = 1;\s*\}/);
+    assert.equal(clientSource.includes("new Request(window.urlMeta.rewrite(input.url), init || input)"), false);
+});
+
 test("the location proxy is created before the protected property is defined", () => {
     const proxyIndex = clientSource.indexOf("const proxiedLocation = new Proxy");
     const propertyIndex = clientSource.indexOf('Object.defineProperty(window, "___location"');

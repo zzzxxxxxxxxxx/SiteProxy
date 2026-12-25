@@ -22,10 +22,10 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **完整页面代理**：服务端改写重定向地址和 HTML/CSS 中的 URL，并注入客户端脚本处理 JavaScript 运行时动态生成的 URL。
 - **Service Worker 接管**：浏览器端注册 `siteproxy_service_worker.js`，负责动态请求转发、请求体解码和超大响应头还原。
 - **Cookie 隔离**：把上游网站的 `Set-Cookie` 作用域限制在代理前缀下，并用内部 Cookie 记录当前目标站点；目标站点兜底 Cookie 仅在 token Cookie 匹配当前 `token_prefix` 时生效。
-- **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`。
+- **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`，未改写的 gzip/br 响应会按运行环境是否已自动解压同步移除过期的编码头。
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：使用 Workers `WebSocketPair`，支持双向消息、子协议、Cookie 和页面真实 `Origin`。
-- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址。
+- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体。
 - **流媒体兼容**：自动改写 HLS/DASH manifest。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
 - **响应头清洗**：删除会在代理域名上产生作用的 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP 等目标响应头。

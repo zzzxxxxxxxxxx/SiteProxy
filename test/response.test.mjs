@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { buildProxyResponse } from "../src/proxy/response.mjs";
 
 const config = {
@@ -137,6 +138,103 @@ test("rewritten UTF-8 HTML is labelled correctly after decompression", async () 
     assert.equal(response.headers.has("content-encoding"), false);
     assert.equal(Number(response.headers.get("content-length")), new TextEncoder().encode(body).byteLength);
     assert.equal(response.headers.get("cache-control"), null);
+});
+
+test("streamed 5xx responses drop stale gzip encoding after runtime decoding", async () => {
+    const original = "<html><body>origin error</body></html>";
+    const upstream = new Response(original, {
+        status: 500,
+        headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Encoding": "gzip",
+            "Content-Length": "128"
+        }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/server-error"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.equal(await response.text(), original);
+    assert.equal(response.headers.has("content-encoding"), false);
+    assert.equal(response.headers.has("content-length"), false);
+});
+
+test("streamed JSON drops stale gzip headers and preserves compressed bodies", async () => {
+    const original = '{"ok":true}';
+    const decodedUpstream = new Response(original, {
+        status: 200,
+        headers: {
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+            "Content-Length": "999"
+        }
+    });
+    const decodedResponse = await buildProxyResponse(
+        {
+            proxyResponse: decodedUpstream,
+            newResHeaders: new Headers(decodedUpstream.headers),
+            req: proxyRequest("https://example.com/data.json"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.equal(await decodedResponse.text(), original);
+    assert.equal(decodedResponse.headers.has("content-encoding"), false);
+    assert.equal(decodedResponse.headers.has("content-length"), false);
+
+    const compressed = gzipSync(original);
+    const compressedUpstream = new Response(compressed, {
+        status: 200,
+        headers: {
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+            "Content-Length": String(compressed.byteLength)
+        }
+    });
+    const compressedResponse = await buildProxyResponse(
+        {
+            proxyResponse: compressedUpstream,
+            newResHeaders: new Headers(compressedUpstream.headers),
+            req: proxyRequest("https://example.com/compressed.json"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.equal(compressedResponse.headers.get("content-encoding"), "gzip");
+    assert.equal(compressedResponse.headers.get("content-length"), String(compressed.byteLength));
+    assert.deepEqual(
+        new Uint8Array(await compressedResponse.arrayBuffer()),
+        new Uint8Array(compressed)
+    );
+});
+
+test("streamed brotli responses drop the encoding header after runtime decoding", async () => {
+    const original = "<html><body>brotli error</body></html>";
+    const upstream = new Response(original, {
+        status: 500,
+        headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Encoding": "br",
+            "Content-Length": "128"
+        }
+    });
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/brotli-error"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.equal(await response.text(), original);
+    assert.equal(response.headers.has("content-encoding"), false);
+    assert.equal(response.headers.has("content-length"), false);
 });
 
 test("custom token pages load the client script from the token scope", async () => {

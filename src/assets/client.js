@@ -938,19 +938,31 @@
                                 headers.set("siteproxy-real-referer", referer);
                                 headers.set("siteproxy-window-location-pathname", window.___location.pathname);
                                 let requestInput = input;
+                                let requestIncludesInit = false;
                                 try {
                                     if (typeof input === "string") {
                                         requestInput = window.urlMeta.rewrite(input);
                                     } else if (input instanceof Request) {
-                                        requestInput = new Request(window.urlMeta.rewrite(input.url), init || input);
+                                        const combinedInit = init
+                                            ? { ...init, headers: headers }
+                                            : { headers: headers };
+                                        const combinedRequest = new Request(input, combinedInit);
+                                        requestInput = new Request(
+                                            window.urlMeta.rewrite(combinedRequest.url),
+                                            combinedRequest
+                                        );
+                                        requestIncludesInit = true;
                                     } else if (input instanceof URL) {
                                         requestInput = window.urlMeta.rewrite(input.href);
                                     }
                                 } catch (error) {
                                     requestInput = input;
+                                    requestIncludesInit = false;
                                 }
                                 args[0] = requestInput;
-                                if (init) {
+                                if (requestIncludesInit) {
+                                    args.length = 1;
+                                } else if (init) {
                                     init.headers = headers;
                                 } else {
                                     args[1] = {
