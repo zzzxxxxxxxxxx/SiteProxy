@@ -194,7 +194,7 @@ Hono 应用（workerd / Cloudflare Worker）
 2. **清理响应策略**：删除 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP、报告和传输提示、要求浏览器将功能绑定到目标源的策略头等会错误地作用于代理域名的响应头，并移除 `Connection` 声明的逐跳头。
 3. **首页与 Service Worker**：token 根路径返回内置首页；`{token_prefix}siteproxy_service_worker.js` 返回带有当前配置前缀的 Service Worker 脚本。
 4. **规范化目标地址**：`src/proxy/normalize.mjs` 把 token 路径、Referer、代理 Cookie 等不同来源的路径统一成 `{token_prefix}{protocol}/{host}/...`。
-5. **校验并转发请求**：`src/security/target.mjs` 拒绝私网和本地目标；`src/proxy/request.mjs` 过滤内部 Cookie、代理特征请求头和 `Connection` 声明的逐跳头，重写 `Referer`/`Origin`，先尝试命中静态资源缓存，再用 `redirect: "manual"` 请求上游。workerd 的 `internet` 服务只允许公网地址，并在 DNS 解析和连接阶段再次执行限制。
+5. **校验并转发请求**：`src/security/target.mjs` 拒绝私网和本地目标；`src/proxy/request.mjs` 过滤内部 Cookie、代理特征请求头和 `Connection` 声明的逐跳头，重写 `Referer`/`Origin`。客户端 fetch/XHR 附带的真实页面地址会用于生成目标 `Referer`/`Origin`、`Sec-Fetch-Site` 和 Cookie SameSite 判断。随后先尝试命中静态资源缓存，再用 `redirect: "manual"` 请求上游。workerd 的 `internet` 服务只允许公网地址，并在 DNS 解析和连接阶段再次执行限制。
 6. **改写响应**：`src/proxy/response.mjs` 改写 `Location`、`Refresh`、HTML/JS/CSS、import map/speculation rules、HLS/DASH 和 Web App Manifest；下载、Range、206、204/205/304 及无法解码的字符集页面走安全透传路径，避免损坏响应。
 
 ### 响应改写要点
@@ -207,7 +207,7 @@ Hono 应用（workerd / Cloudflare Worker）
 - **HLS/DASH 与 Web App Manifest**：HLS/DASH 改写绝对、协议相对和根相对的分片地址；Web App Manifest 改写 `start_url`、`scope`、`id`、`icons`、`screenshots`、`shortcuts`、`file_handlers`、`protocol_handlers`、`related_applications`、`scope_extensions`、`note_taking` 和 `share_target` 中的 URL。相对地址交给浏览器自然解析；manifest 超过 2 MB、JSON 无法解析或解码失败时原样透传。
 - **重定向**：`301/302/303/307/308` 的 `Location` 会被改写回代理前缀。
 - **Refresh**：`Refresh` 响应头和 HTML meta refresh 中的目标地址会按当前文档 URL 解析后改写回代理前缀；非 HTTP(S) 目标会被移除，仅包含延迟的 Refresh 保持不变。
-- **Cookie**：上游 `Set-Cookie` 会写入代理 token 路径下的内部 Cookie，原始名称、`Domain`、`Path`、`Secure`、`HttpOnly`、`SameSite` 和有效期编码保存在 Cookie 名称和值中；HTTP 代理不写 `Secure`，HTTPS 代理补充 `Secure`，目标 `SameSite=None` 仅在 HTTPS 代理下保留为 `None`。后续请求按目标 URL 过滤并重建 `Cookie` 头，浏览器端 `document.cookie` 与 `CookieStore` 只返回当前目标匹配的 Cookie，内部 `proxy_real_*` 等 Cookie 不暴露给目标页面；`CookieStore.get/getAll` 返回真实 `expires`（会话 Cookie 为 `null`），并支持 `onchange` 与 `change` 事件。响应还会下发 `proxy_real_protocol`、`proxy_real_host` 和 `proxy_real_token` 三个内部 Cookie 作为目标站点兜底信息；只有 `proxy_real_token` 与当前 `token_prefix` 匹配时才会采信兜底 Cookie。
+- **Cookie**：上游 `Set-Cookie` 会写入代理 token 路径下的内部 Cookie，原始名称、`Domain`、`Path`、`Secure`、`HttpOnly`、`SameSite` 和有效期编码保存在 Cookie 名称和值中；HTTP 代理不写 `Secure`，HTTPS 代理补充 `Secure`，目标 `SameSite=None` 仅在 HTTPS 代理下保留为 `None`。后续请求按目标 URL 过滤并重建 `Cookie` 头，客户端 fetch/XHR 会用真实页面地址判断 SameSite。浏览器端 `document.cookie` 与 `CookieStore` 只返回当前目标匹配的 Cookie，内部 `proxy_real_*` 等 Cookie 不暴露给目标页面；`CookieStore.get/getAll` 返回真实 `expires`（会话 Cookie 为 `null`），并支持 `onchange` 与 `change` 事件。响应还会下发 `proxy_real_protocol`、`proxy_real_host` 和 `proxy_real_token` 三个内部 Cookie 作为目标站点兜底信息；只有 `proxy_real_token` 与当前 `token_prefix` 匹配时才会采信兜底 Cookie。
 - **Cookie 兼容**：旧版未编码的普通 Cookie 和 `siteproxy_h_` 前缀 Cookie 仍会在当前目标请求中转发或恢复为 `__Host-`；后续请求会逐步写入新格式。目标 Cookie 的 `__Host-`/`__Secure-` 前缀、IP 主机和公共后缀校验按目标 URL 处理。
 
 ### 实现细节

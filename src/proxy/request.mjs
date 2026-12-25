@@ -229,7 +229,17 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
                 rawCookieHeader = headerValue;
             }
         });
-        if (headerObject["siteproxy-newreferer"]) {
+        if (headerObject["siteproxy-real-referer"]) {
+            try {
+                const realReferer = new URL(headerObject["siteproxy-real-referer"]);
+                headerObject.referer = realReferer.origin + "/";
+                if (headerObject.origin) {
+                    headerObject.origin = realReferer.origin;
+                }
+            } catch {
+                // Keep the browser's Referer when the supplied page URL is invalid.
+            }
+        } else if (headerObject["siteproxy-newreferer"]) {
             headerObject.referer = headerObject["siteproxy-newreferer"];
             let refererUrl = new URL(headerObject["siteproxy-newreferer"]);
             if (headerObject.origin) {
@@ -279,7 +289,12 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         if (rawCookieHeader) {
             let filteredCookies = buildCookieHeaderForTarget(rawCookieHeader, targetUrl, {
                 method: context.req.method,
-                headers: headerObject
+                headers: headerObject,
+                pageUrl:
+                    headerObject["siteproxy-real-referer"] ||
+                    headerObject["siteproxy-newreferer"] ||
+                    headerObject.referer ||
+                    ""
             });
             let cookieHeader = filteredCookies.cookieHeader;
             if (cookieHeader) {

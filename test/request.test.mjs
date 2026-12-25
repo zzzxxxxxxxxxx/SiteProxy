@@ -361,6 +361,71 @@ test("cross-origin subresources preserve the page Origin", async () => {
     );
 });
 
+test("client real page URL drives forwarded Referer, Sec-Fetch-Site, and SameSite cookies", async () => {
+    const targetUrl = "https://accounts.google.com/v3/signin/identifier";
+    const pageReferer =
+        targetUrl + "?continue=https%3A%2F%2Fwww.google.com%2F&flowName=GlifWebSignIn";
+    const laxCookie = storedCookiePair(
+        "__Host-GAPS=secret; Path=/; Secure; HttpOnly; SameSite=Lax",
+        targetUrl
+    );
+    const noneCookie = storedCookiePair(
+        "NID=value; Domain=.google.com; Path=/; Secure; SameSite=None",
+        targetUrl
+    );
+    const request = new Request(
+        "https://proxy.example/default/https/accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=dfbcSc",
+        {
+            method: "POST",
+            headers: {
+                Origin: "https://proxy.example",
+                Referer: "https://proxy.example/",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
+                "siteproxy-real-referer": pageReferer,
+                Cookie: laxCookie + "; " + noneCookie
+            }
+        }
+    );
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let forwardedHeaders;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async (_url, init) => {
+                forwardedHeaders = init.headers;
+                return new Response("ok", {
+                    headers: { "Content-Type": "text/plain" }
+                });
+            },
+            responseModification: async ({ newResHeaders }) =>
+                new Response("ok", { headers: newResHeaders })
+        }
+    );
+    assert.equal(forwardedHeaders.get("referer"), "https://accounts.google.com/");
+    assert.equal(forwardedHeaders.get("origin"), "https://accounts.google.com");
+    assert.equal(forwardedHeaders.get("sec-fetch-site"), "same-origin");
+    assert.equal(forwardedHeaders.has("siteproxy-real-referer"), false);
+    assert.match(forwardedHeaders.get("cookie"), /__Host-GAPS=secret/);
+    assert.match(forwardedHeaders.get("cookie"), /NID=value/);
+});
+
 test("hop-by-hop headers named by Connection are removed in both directions", async () => {
     const request = new Request(
         "https://proxy.example/default/https/example.com/",
