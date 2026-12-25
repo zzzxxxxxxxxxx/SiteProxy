@@ -25,6 +25,19 @@ test("fetch preserves a Request body when init overrides headers", () => {
     assert.equal(clientSource.includes("new Request(window.urlMeta.rewrite(input.url), init || input)"), false);
 });
 
+test("WebSocket client restores the target URL and normalizes already-proxied URLs", () => {
+    assert.match(clientSource, /target = new URL\(String\(value\), document\.baseURI\);/);
+    assert.match(clientSource, /if \(target\.host === proxyUrl\.host\) \{/);
+    assert.match(clientSource, /"siteproxy_ws_origin="/);
+    assert.match(
+        clientSource,
+        /Object\.defineProperty\(socket, "url", \{\s*value: rewritten\.targetUrl,\s*configurable: true,\s*enumerable: true\s*\}\);/
+    );
+    assert.match(clientSource, /Reflect\.construct\(target, args, newTarget\)/);
+    assert.equal(clientSource.includes("__siteproxy_ws"), false);
+    assert.equal(clientSource.includes("__siteproxy_page_origin"), false);
+});
+
 test("the location proxy is created before the protected property is defined", () => {
     const proxyIndex = clientSource.indexOf("const proxiedLocation = new Proxy");
     const propertyIndex = clientSource.indexOf('Object.defineProperty(window, "___location"');

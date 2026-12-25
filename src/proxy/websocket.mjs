@@ -1,14 +1,29 @@
 /**
  * WebSocket proxying for the Workers/workerd runtime.
  *
- * Browser WebSockets use the normal target path with a marker query parameter,
- * so path-scoped target cookies are sent by the browser. The marker and page
- * origin hint are removed before the upstream handshake.
+ * Browser WebSockets use the normal target path with the upstream
+ * `siteproxy_ws_origin` marker, so path-scoped target cookies are sent by the
+ * browser. The marker is removed before the upstream handshake and the Worker
+ * returns the upstream WebSocket directly.
  */
 
 import { getConfig } from "../config.mjs";
-import { stripProxyCookies } from "./cookies.mjs";
+import { stripProxyCookies, stripProxyHeaders } from "./cookies.mjs";
 import { validateTargetUrl, BlockedTargetError } from "../security/target.mjs";
+
+const WS_ORIGIN_PARAM = "siteproxy_ws_origin";
+
+function decodeQueryValue(pair) {
+    const equalsIndex = pair.indexOf("=");
+    if (equalsIndex === -1) {
+        return "";
+    }
+    try {
+        return decodeURIComponent(pair.slice(equalsIndex + 1));
+    } catch {
+        return "";
+    }
+}
 
 function removeWebSocketParams(search) {
     const pairs = String(search || "")
@@ -18,16 +33,9 @@ function removeWebSocketParams(search) {
     let pageOrigin = "";
     const kept = [];
     for (const pair of pairs) {
-        const [name] = pair.split("=", 1);
-        if (name === "__siteproxy_ws") {
-            continue;
-        }
-        if (name === "__siteproxy_page_origin") {
-            try {
-                pageOrigin = decodeURIComponent(pair.slice(pair.indexOf("=") + 1));
-            } catch {
-                pageOrigin = "";
-            }
+        const name = pair.split("=", 1)[0];
+        if (name === WS_ORIGIN_PARAM) {
+            pageOrigin = decodeQueryValue(pair);
             continue;
         }
         kept.push(pair);
@@ -38,15 +46,15 @@ function removeWebSocketParams(search) {
     };
 }
 
-function normalizePageOrigin(value) {
+function normalizePageOrigin(value, targetUrl) {
     if (!value) {
-        return "";
+        return targetUrl.origin;
     }
     try {
-        const origin = new URL(value).origin;
-        return origin.startsWith("http://") || origin.startsWith("https://") ? origin : "";
+        const origin = new URL(value, targetUrl).origin;
+        return origin.startsWith("http://") || origin.startsWith("https://") ? origin : targetUrl.origin;
     } catch {
-        return "";
+        return targetUrl.origin;
     }
 }
 
@@ -70,47 +78,27 @@ export async function parseWebSocketTarget(requestUrl, config = getConfig()) {
     await validateTargetUrl(targetUrl, { proxyUrl: config.proxy_url });
     return {
         targetUrl,
-        pageOrigin: normalizePageOrigin(query.pageOrigin)
+        pageOrigin: normalizePageOrigin(query.pageOrigin, targetUrl)
     };
 }
 
-function upstreamHeaders(request, target, protocols) {
-    const headers = new Headers();
-    for (const name of ["user-agent", "accept-language", "cache-control", "pragma"]) {
-        const value = request.headers.get(name);
-        if (value) {
-            headers.set(name, value);
-        }
-    }
+export function upstreamWebSocketHeaders(requestHeaders, target) {
+    const headers = new Headers(requestHeaders);
+    stripProxyHeaders(headers);
     headers.set("Origin", target.pageOrigin || target.targetUrl.origin);
-    const cookie = stripProxyCookies(request.headers.get("cookie") || "");
+    const cookie = stripProxyCookies(headers.get("cookie") || "");
     if (cookie) {
         headers.set("Cookie", cookie);
+    } else {
+        headers.delete("cookie");
     }
-    if (protocols) {
-        headers.set("Sec-WebSocket-Protocol", protocols);
+    for (const name of ["sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"]) {
+        headers.delete(name);
     }
+    headers.set("Host", target.targetUrl.host);
+    headers.set("Upgrade", "websocket");
+    headers.set("Connection", "Upgrade");
     return headers;
-}
-
-function safeClose(socket, code, reason) {
-    if (!socket) {
-        return;
-    }
-    try {
-        const normalizedCode = Number(code);
-        if (normalizedCode === 1000 || (normalizedCode >= 3000 && normalizedCode <= 4999)) {
-            socket.close(normalizedCode, String(reason || "").slice(0, 120));
-        } else {
-            socket.close();
-        }
-    } catch {
-        try {
-            socket.close();
-        } catch {
-            // The other side has already gone away.
-        }
-    }
 }
 
 export async function handleWorkerWebSocket(request, { proxyUrl, tokenPrefix } = {}) {
@@ -125,14 +113,7 @@ export async function handleWorkerWebSocket(request, { proxyUrl, tokenPrefix } =
     } catch (error) {
         return new Response(error.message, { status: error.status || 400 });
     }
-    if (typeof WebSocketPair === "undefined") {
-        return new Response("WebSocket is not supported by this runtime", { status: 501 });
-    }
-
-    const protocols = request.headers.get("Sec-WebSocket-Protocol") || "";
-    const headers = upstreamHeaders(request, target, protocols);
-    headers.set("Upgrade", "websocket");
-    headers.set("Connection", "Upgrade");
+    const headers = upstreamWebSocketHeaders(request.headers, target);
     let upstream;
     try {
         upstream = await fetch(target.targetUrl.href, { headers });
@@ -145,32 +126,10 @@ export async function handleWorkerWebSocket(request, { proxyUrl, tokenPrefix } =
         });
     }
 
-    const [client, server] = Object.values(new WebSocketPair());
-    server.accept();
-    upstream.webSocket.accept();
-    server.addEventListener("message", (event) => {
-        try {
-            upstream.webSocket.send(event.data);
-        } catch {
-            safeClose(upstream.webSocket, 1011, "downstream send failed");
-        }
-    });
-    upstream.webSocket.addEventListener("message", (event) => {
-        try {
-            server.send(event.data);
-        } catch {
-            safeClose(server, 1011, "upstream send failed");
-        }
-    });
-    server.addEventListener("close", (event) => safeClose(upstream.webSocket, event.code, event.reason));
-    upstream.webSocket.addEventListener("close", (event) => safeClose(server, event.code, event.reason));
-    server.addEventListener("error", () => safeClose(upstream.webSocket, 1011, "downstream error"));
-    upstream.webSocket.addEventListener("error", () => safeClose(server, 1011, "upstream error"));
-
     const acceptedProtocol = upstream.headers.get("Sec-WebSocket-Protocol");
     return new Response(null, {
         status: 101,
-        webSocket: client,
+        webSocket: upstream.webSocket,
         headers: acceptedProtocol ? { "Sec-WebSocket-Protocol": acceptedProtocol } : undefined
     });
 }

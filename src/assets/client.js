@@ -1032,48 +1032,78 @@
                         }
                     });
                 }
-                function rewriteWebSocketUrl(value) {
-                    const rawValue = String(value);
-                    const proxyOrigin = new URL(config_proxy_url);
-                    proxyOrigin.protocol = proxyOrigin.protocol === "https:" ? "wss:" : "ws:";
-                    const tokenPrefix = config_token_prefix.startsWith("/")
-                        ? config_token_prefix
-                        : "/" + config_token_prefix;
-                    if (rawValue.startsWith(proxyOrigin.origin + tokenPrefix)) {
-                        return rawValue;
-                    }
+                function rewriteWebSocketTarget(value) {
                     let target;
                     try {
-                        target = new URL(rawValue, window.urlMeta.unrewrite(window.location.href));
+                        target = new URL(String(value), document.baseURI);
                     } catch (error) {
-                        return value;
+                        return null;
                     }
-                    if (target.protocol !== "ws:" && target.protocol !== "wss:") {
-                        return value;
+                    if (!/^(?:wss?|https?):$/.test(target.protocol)) {
+                        return null;
                     }
-                    const targetProtocol = target.protocol === "wss:" ? "https" : "http";
-                    const targetPath =
-                        tokenPrefix +
-                        targetProtocol +
-                        "/" +
+                    target.hash = "";
+                    const proxyUrl = new URL(proxy_url_prefix);
+                    const tokenPrefix = config_token_prefix.endsWith("/")
+                        ? config_token_prefix
+                        : config_token_prefix + "/";
+                    if (target.host === proxyUrl.host) {
+                        const path = target.pathname.startsWith(tokenPrefix)
+                            ? target.pathname.substring(tokenPrefix.length)
+                            : target.pathname;
+                        const match = path.match(/^(https?)\/([^/]+)(.*)$/i);
+                        target = new URL(
+                            (match ? match[1].toLowerCase() : proxy_real_protocol) +
+                                "://" +
+                                (match ? match[2] : proxy_real_host) +
+                                (match ? match[3] || "/" : path) +
+                                target.search
+                        );
+                    }
+                    const isSecure = target.protocol === "wss:" || target.protocol === "https:";
+                    const proxyTarget =
+                        proxy_url_prefix.replace(/^http/, "ws") +
+                        (isSecure ? "https/" : "http/") +
                         target.host +
                         target.pathname +
-                        (target.search || "");
-                    const proxyUrl = new URL(targetPath, proxyOrigin.origin);
-                    proxyUrl.searchParams.set("__siteproxy_ws", "1");
-                    proxyUrl.searchParams.set("__siteproxy_page_origin", proxy_real_protocol + "://" + proxy_real_host);
-                    return proxyUrl.href;
+                        target.search +
+                        (target.search ? "&" : "?") +
+                        "siteproxy_ws_origin=" +
+                        encodeURIComponent(proxy_real_protocol + "://" + proxy_real_host);
+                    return {
+                        url: proxyTarget,
+                        targetUrl:
+                            (isSecure ? "wss://" : "ws://") +
+                            target.host +
+                            target.pathname +
+                            target.search
+                    };
                 }
                 if (typeof window.WebSocket === "function") {
                     var OriginalWebSocket = window.WebSocket;
                     window.WebSocket = new Proxy(OriginalWebSocket, {
-                        construct(target, args) {
+                        construct(target, args, newTarget) {
+                            let rewritten = null;
                             try {
-                                args[0] = rewriteWebSocketUrl(args[0]);
+                                rewritten = rewriteWebSocketTarget(args[0]);
                             } catch (error) {
                                 console.error("WebSocket trap error:", error);
                             }
-                            return Reflect.construct(target, args);
+                            if (!rewritten) {
+                                return Reflect.construct(target, args, newTarget);
+                            }
+                            args[0] = rewritten.url;
+                            const socket = Reflect.construct(target, args, newTarget);
+                            try {
+                                Object.defineProperty(socket, "url", {
+                                    value: rewritten.targetUrl,
+                                    configurable: true,
+                                    enumerable: true
+                                });
+                            } catch (error) {
+                                console.error("WebSocket url trap error:", error);
+                            }
+                            return socket;
                         }
                     });
                 }

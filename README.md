@@ -24,7 +24,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **Cookie 隔离**：把上游网站的 `Set-Cookie` 作用域限制在代理前缀下，并用内部 Cookie 记录当前目标站点；目标站点兜底 Cookie 仅在 token Cookie 匹配当前 `token_prefix` 时生效。
 - **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`，未改写的 gzip/br 响应会按运行环境是否已自动解压同步移除过期的编码头。
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
-- **WebSocket 代理**：使用 Workers `WebSocketPair`，支持双向消息、子协议、Cookie 和页面真实 `Origin`。
+- **WebSocket 代理**：Worker 直接返回上游 WebSocket 连接，支持双向消息、子协议、Cookie 和页面真实 `Origin`；浏览器端恢复原始 `WebSocket.url`，并兼容传入已代理的 WebSocket 地址。
 - **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体。
 - **流媒体兼容**：自动改写 HLS/DASH manifest。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
@@ -208,7 +208,7 @@ Hono 应用（workerd / Cloudflare Worker）
 - **Cookie 超限**：Cookie 在 12 KB 以内正常转发；真正超过安全上限时，本轮请求改用匿名 Cookie 并清理该目标路径的浏览器 Cookie，避免返回 `431` 卡住页面。
 - **请求头清洗**：删除 `siteproxy*`、`cf-*`、`x-forwarded*`、`forwarded`、`via`、`x-real-ip` 等代理或转发特征头，再设置目标的 `Host`，并固定使用 `Accept-Encoding: gzip`。
 - **目标地址防护**：应用层先拒绝私网和本地字面量；workerd 网络层只允许公网目标，并在 DNS 结果和实际连接阶段执行 CIDR 限制。
-- **WebSocket**：浏览器使用普通目标路径加内部标记连接，服务端移除标记后完成上游握手。目标 Cookie、子协议和页面真实 `Origin` 会转发给上游。
+- **WebSocket**：浏览器把目标 WebSocket 改写到普通目标路径，并附加 `siteproxy_ws_origin` 标记；服务端移除标记后完成上游握手，Worker 直接返回上游 WebSocket 连接。请求头在清洗内部和代理特征头后整体转发；目标 Cookie、子协议和页面真实 `Origin` 会转发给上游。
 - **响应大小**：需要改写的 HTML/JS/CSS 默认最多缓冲 8 MB；超限后改为流式透传。manifest 上限为 2 MB。
 - **Service Worker**：接管 token 作用域下的请求，处理动态请求的目标主机判定、请求体中的代理 URL 解码和超大响应头还原。
 
@@ -228,7 +228,7 @@ Hono 应用（workerd / Cloudflare Worker）
 │   │   ├── normalize.mjs      # 目标 URL 规范化
 │   │   ├── request.mjs        # 上游请求、请求头/Cookie 清洗与超限恢复
 │   │   ├── response.mjs       # 响应解压、注入、Range、manifest、大响应头
-│   │   ├── websocket.mjs      # Workers WebSocket 双向桥接
+│   │   ├── websocket.mjs      # Workers WebSocket 直通桥接
 │   │   ├── headers.mjs        # 响应策略清洗与代理页面安全头
 │   │   ├── encoding.mjs       # Workers 解压工具
 │   │   └── cookies.mjs        # Cookie 与请求/响应头工具
