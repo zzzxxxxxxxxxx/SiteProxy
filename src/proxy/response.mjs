@@ -11,9 +11,11 @@ import { rewriteInlineScript } from "../rewrite/index.mjs";
 import {
     isDashManifest,
     isHlsManifest,
+    isWebManifest,
     MAX_MANIFEST_BYTES,
     rewriteDashManifest,
-    rewriteHlsManifest
+    rewriteHlsManifest,
+    rewriteWebManifest
 } from "../rewrite/manifest.mjs";
 
 const MAX_REWRITE_BODY_BYTES = 16 * 1024 * 1024;
@@ -384,9 +386,87 @@ function proxyUrlPrefixFor(config) {
     return base + config.token_prefix;
 }
 
+function normalizeCharset(charset) {
+    return String(charset || "").toLowerCase().replace(/["']/g, "").trim();
+}
+
 function isUtf8Charset(charset) {
-    const normalized = String(charset || "").toLowerCase().replace(/["']/g, "").trim();
+    const normalized = normalizeCharset(charset);
     return !normalized || normalized === "utf-8" || normalized === "utf8" || normalized === "us-ascii";
+}
+
+function detectCharset(bytes, contentType, isHtml, isCss) {
+    if (
+        bytes.byteLength >= 3 &&
+        bytes[0] === 0xef &&
+        bytes[1] === 0xbb &&
+        bytes[2] === 0xbf
+    ) {
+        return "utf-8";
+    }
+    if (bytes.byteLength >= 2) {
+        if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+            return "utf-16le";
+        }
+        if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+            return "utf-16be";
+        }
+    }
+    const headerCharsetMatch = String(contentType || "").match(/charset\s*=\s*([^;]+)/i);
+    if (headerCharsetMatch?.[1]) {
+        return normalizeCharset(headerCharsetMatch[1]);
+    }
+    if (isHtml) {
+        const metaCharsetMatch = LATIN1_DECODER.decode(bytes).match(
+            /<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z._-]+)["']?[^>]*>/i
+        );
+        if (metaCharsetMatch?.[1]) {
+            return normalizeCharset(metaCharsetMatch[1]);
+        }
+    }
+    if (isCss) {
+        const cssCharsetMatch = LATIN1_DECODER.decode(bytes.subarray(0, 1024)).match(
+            /^\s*@charset\s+["']([^"']+)["']/i
+        );
+        if (cssCharsetMatch?.[1]) {
+            return normalizeCharset(cssCharsetMatch[1]);
+        }
+    }
+    return "utf-8";
+}
+
+function withUtf8Charset(contentType) {
+    const value = String(contentType || "").trim();
+    if (!value) {
+        return value;
+    }
+    if (/charset\s*=/i.test(value)) {
+        return value.replace(
+            /charset\s*=\s*(?:"[^"]*"|'[^']*'|[^;\s]*)/i,
+            "charset=utf-8"
+        );
+    }
+    return value + "; charset=utf-8";
+}
+
+function rewriteHtmlCharset(body) {
+    return body
+        .replace(
+            /^(\s*<\?xml\b[^>]*?\bencoding\s*=\s*)(["'])[^"']*(["'])/i,
+            "$1$2utf-8$3"
+        )
+        .replace(
+            /(<meta\b[^>]*?\bcharset\s*=\s*)(["']?)([^"'\s;>]+)(["']?)/gi,
+            (match, prefix, openQuote, label, closeQuote) =>
+                prefix + openQuote + "utf-8" + closeQuote
+        );
+}
+
+function rewriteCssCharset(body) {
+    return body.replace(
+        /^(\s*@charset\s+)(["'])[^"']*(["'])\s*;/i,
+        "$1$2utf-8$3;"
+    );
 }
 
 function parseMediaTypes(contentType) {
@@ -547,14 +627,143 @@ function stripMetaContentSecurityPolicy(html) {
     return String(html).replace(/<meta\b[^>]*\bhttp-equiv\s*=\s*(["']?)content-security-policy(?:-report-only)?\1[^>]*>/gi, "");
 }
 
-function injectHtml(html, injectedScript) {
-    const patterns = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<body\b[^>]*>/i];
-    for (const pattern of patterns) {
-        if (pattern.test(html)) {
-            return html.replace(pattern, (tag) => tag + injectedScript);
+function findHtmlTagEnd(html, startIndex) {
+    let quote = "";
+    for (let index = startIndex; index < html.length; index++) {
+        const char = html[index];
+        if (quote) {
+            if (char === quote) {
+                quote = "";
+            }
+        } else if (char === '"' || char === "'") {
+            quote = char;
+        } else if (char === ">") {
+            return index;
         }
     }
-    return html.replace(/<\/[a-zA-Z0-9]+>/, (tag) => tag + injectedScript);
+    return -1;
+}
+function findRawTextEnd(lowerHtml, tagName, startIndex) {
+    const closingTag = "</" + tagName;
+    let index = startIndex;
+    while (index < lowerHtml.length) {
+        const closeIndex = lowerHtml.indexOf(closingTag, index);
+        if (closeIndex === -1) {
+            return lowerHtml.length;
+        }
+        const afterName = lowerHtml[closeIndex + closingTag.length];
+        if (afterName === undefined || /[\s/>]/.test(afterName)) {
+            const end = findHtmlTagEnd(lowerHtml, closeIndex + 2);
+            return end === -1 ? lowerHtml.length : end + 1;
+        }
+        index = closeIndex + 2;
+    }
+    return lowerHtml.length;
+}
+function findHtmlInjectionPoint(html) {
+    const source = String(html);
+    const lowerSource = source.toLowerCase();
+    const rawTextTags = new Set([
+        "script",
+        "style",
+        "textarea",
+        "title",
+        "xmp",
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "template",
+        "plaintext"
+    ]);
+    const positions = { head: -1, html: -1, body: -1 };
+    let firstClosingEnd = -1;
+    let index = 0;
+    while (index < source.length) {
+        const tagStart = source.indexOf("<", index);
+        if (tagStart === -1) {
+            break;
+        }
+        if (source.startsWith("<!--", tagStart)) {
+            const commentEnd = source.indexOf("-->", tagStart + 4);
+            index = commentEnd === -1 ? source.length : commentEnd + 3;
+            continue;
+        }
+        if (source.startsWith("<![CDATA[", tagStart)) {
+            const cdataEnd = source.indexOf("]]>", tagStart + 9);
+            index = cdataEnd === -1 ? source.length : cdataEnd + 3;
+            continue;
+        }
+        const nextChar = source[tagStart + 1];
+        if (nextChar === "!" || nextChar === "?") {
+            const declarationEnd = findHtmlTagEnd(source, tagStart + 2);
+            if (declarationEnd === -1) {
+                break;
+            }
+            index = declarationEnd + 1;
+            continue;
+        }
+        if (nextChar === "/") {
+            const tagEnd = findHtmlTagEnd(source, tagStart + 2);
+            if (tagEnd === -1) {
+                break;
+            }
+            if (firstClosingEnd === -1) {
+                const nameMatch = /^[a-zA-Z][a-zA-Z0-9:-]*/.exec(
+                    source.slice(tagStart + 2, Math.min(tagEnd, tagStart + 130))
+                );
+                if (nameMatch) {
+                    firstClosingEnd = tagEnd + 1;
+                }
+            }
+            index = tagEnd + 1;
+            continue;
+        }
+        const nameMatch = /^[a-zA-Z][a-zA-Z0-9:-]*/.exec(
+            source.slice(tagStart + 1, Math.min(source.length, tagStart + 130))
+        );
+        if (!nameMatch) {
+            index = tagStart + 1;
+            continue;
+        }
+        const tagEnd = findHtmlTagEnd(source, tagStart + 1);
+        if (tagEnd === -1) {
+            break;
+        }
+        const tagName = nameMatch[0].toLowerCase();
+        if (
+            (tagName === "head" || tagName === "html" || tagName === "body") &&
+            positions[tagName] === -1
+        ) {
+            positions[tagName] = tagEnd + 1;
+        }
+        if (tagName === "plaintext") {
+            break;
+        }
+        if (rawTextTags.has(tagName)) {
+            index = findRawTextEnd(lowerSource, tagName, tagEnd + 1);
+            continue;
+        }
+        index = tagEnd + 1;
+    }
+    if (positions.head !== -1) {
+        return positions.head;
+    }
+    if (positions.html !== -1) {
+        return positions.html;
+    }
+    if (positions.body !== -1) {
+        return positions.body;
+    }
+    return firstClosingEnd;
+}
+function injectHtml(html, injectedScript) {
+    const source = String(html);
+    const injectionPoint = findHtmlInjectionPoint(source);
+    if (injectionPoint === -1) {
+        return injectedScript + source;
+    }
+    return source.slice(0, injectionPoint) + injectedScript + source.slice(injectionPoint);
 }
 
 async function buildProxyResponse(
@@ -774,11 +983,13 @@ async function rewriteResponseBody(
     } catch {
         // Fall back to the response URL or MIME type below.
     }
-    let manifestKind = isHlsManifest(contentType, targetPath)
-        ? "hls"
-        : isDashManifest(contentType, targetPath)
-          ? "dash"
-          : "";
+    let manifestKind = isWebManifest(contentType, targetPath)
+        ? "web"
+        : isHlsManifest(contentType, targetPath)
+          ? "hls"
+          : isDashManifest(contentType, targetPath)
+            ? "dash"
+            : "";
     let shouldRewrite = (manifestKind && req.method === "GET" && proxyResponse.status === 200) || isHtml || isJavaScript || isCss;
     if (!shouldRewrite || proxyResponse.status >= 500) {
         return proxyResponse.body;
@@ -813,24 +1024,31 @@ async function rewriteResponseBody(
             // Keep the original target string for relative URL resolution.
         }
         decodedBody =
-            manifestKind === "hls"
-                ? rewriteHlsManifest(decodedBody, manifestBase, proxyUrlPrefix)
-                : rewriteDashManifest(decodedBody, manifestBase, proxyUrlPrefix);
+            manifestKind === "web"
+                ? rewriteWebManifest(decodedBody, manifestBase, proxyUrlPrefix)
+                : manifestKind === "hls"
+                  ? rewriteHlsManifest(decodedBody, manifestBase, proxyUrlPrefix)
+                  : rewriteDashManifest(decodedBody, manifestBase, proxyUrlPrefix);
     } else {
-        const metaCharsetMatch = isHtml
-            ? LATIN1_DECODER.decode(decodedBytes).match(
-                  /<meta\s+[^>]*charset\s*=\s*["']?([0-9a-zA-Z\-]+)["']?[^>]*>/i
-              )
-            : null;
-        const headerCharsetMatch = contentType.match(/charset\s*=\s*([^;]+)/i);
-        const charset = (metaCharsetMatch?.[1] || headerCharsetMatch?.[1] || "utf-8").toLowerCase();
-
-        // Re-encoding arbitrary legacy charsets is unsafe in Workers. Keeping the
-        // original bytes is preferable to silently relabelling or corrupting them.
+        const charset = detectCharset(decodedBytes, contentType, isHtml, isCss);
         if (!isUtf8Charset(charset)) {
-            return originalBytes;
+            try {
+                decodedBody = new TextDecoder(charset).decode(decodedBytes);
+            } catch (error) {
+                console.error(
+                    "Unsupported response charset; passing the original body through:",
+                    charset
+                );
+                return originalBytes;
+            }
+        } else {
+            decodedBody = UTF8_DECODER.decode(decodedBytes);
         }
-        decodedBody = UTF8_DECODER.decode(decodedBytes);
+        if (isHtml) {
+            decodedBody = rewriteHtmlCharset(decodedBody);
+        } else if (isCss) {
+            decodedBody = rewriteCssCharset(decodedBody);
+        }
         if (isHtml) {
             decodedBody = stripMetaContentSecurityPolicy(decodedBody);
             decodedBody = rewriteMetaRefresh(decodedBody, targetUrl, proxyUrlPrefix);
@@ -881,6 +1099,9 @@ async function rewriteResponseBody(
     newResHeaders.delete("digest");
     if (isJavaScript || isCss) {
         newResHeaders.set("cache-control", "no-cache");
+    }
+    if (contentType && mediaTypes.length === 1) {
+        newResHeaders.set("content-type", withUtf8Charset(contentType));
     }
     newResHeaders.set("content-length", String(body.byteLength));
     return body;

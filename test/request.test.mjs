@@ -4,9 +4,27 @@ import test from "node:test";
 import { applyWorkerEnv } from "../src/config.mjs";
 import { proxyRequestMiddleware } from "../src/proxy/request.mjs";
 import { targetFromProxyReferer } from "../src/proxy/referer.mjs";
+import {
+    buildCookieHeaderForTarget,
+    buildStoredSetCookie,
+    parseSetCookieForUrl
+} from "../src/proxy/cookies.mjs";
 
 const tokenPrefix = "/default/";
 const proxyPrefix = "https://proxy.example/default/";
+
+function storedCookiePair(setCookie, targetUrl, creationTime = 1000) {
+    const parsed = parseSetCookieForUrl(setCookie, new URL(targetUrl), 1000);
+    if (!parsed) {
+        throw new Error("test cookie did not parse: " + setCookie);
+    }
+    const header = buildStoredSetCookie(parsed, {
+        commonPath: tokenPrefix,
+        isHttpsProxy: true,
+        creationTime
+    });
+    return header.split(";")[0];
+}
 
 test("proxy Referers recover the target host without consuming the query", () => {
     for (const query of ["?uwu", "?foo=bar", "?a=1&b=2", "?x=%2Fencoded#hash"]) {
@@ -221,16 +239,22 @@ test("Cloudflare RUM reports are acknowledged without reaching the upstream", as
     assert.equal(await context.res.text(), "");
 });
 
-test("Cookie overflow degrades to an anonymous upstream request and clears browser cookies", async () => {
+test("Cookie overflow degrades to an anonymous upstream request and clears stored browser cookies", async () => {
     const url = "https://proxy.example/default/https/example.com/";
-    const cookie =
-        "first=" +
-        "a".repeat(6800) +
-        "; second=" +
-        "b".repeat(6800) +
-        "; siteproxy_h_GAPS=" +
-        "c".repeat(400) +
-        "; proxy_real_host=example.com";
+    const firstPair = storedCookiePair(
+        "first=" + "a".repeat(6800) + "; Path=/",
+        "https://example.com/"
+    );
+    const secondPair = storedCookiePair(
+        "second=" + "b".repeat(6800) + "; Path=/",
+        "https://example.com/"
+    );
+    const cookie = [
+        firstPair,
+        secondPair,
+        "siteproxy_h_GAPS=" + "c".repeat(400),
+        "proxy_real_host=example.com"
+    ].join("; ");
     const request = new Request(url, { headers: { Cookie: cookie } });
     applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
     let forwardedCookie = "not-called";
@@ -267,27 +291,25 @@ test("Cookie overflow degrades to an anonymous upstream request and clears brows
     assert.equal(forwardedCookie, null);
     assert.equal(context.res.status, 200);
     const setCookies = responseHeaders.getSetCookie();
-    assert.equal(
-        setCookies.filter((value) => value.startsWith("first=;")).length,
-        2
+    const resets = setCookies.filter(
+        (value) => value.startsWith("siteproxy_c1_") && value.includes("Max-Age=0")
     );
-    assert.equal(
-        setCookies.filter((value) => value.startsWith("second=;")).length,
-        2
-    );
-    assert.equal(
-        setCookies.filter((value) => value.startsWith("siteproxy_h_GAPS=;")).length,
-        2
-    );
-    assert.equal(
-        setCookies.filter((value) => value.startsWith("proxy_real_host=;")).length,
-        0
+    assert.equal(resets.length, 2);
+    assert.ok(
+        resets.some((value) => value.startsWith(firstPair.split("=")[0] + "=;"))
     );
     assert.ok(
-        setCookies.every((value) =>
-            value.includes("Path=/default/https/example.com/")
-        )
+        resets.some((value) => value.startsWith(secondPair.split("=")[0] + "=;"))
     );
+    assert.equal(
+        setCookies.some((value) => value.startsWith("siteproxy_h_GAPS=")),
+        false
+    );
+    assert.equal(
+        setCookies.some((value) => value.startsWith("proxy_real_host=")),
+        false
+    );
+    assert.ok(setCookies.every((value) => value.includes("Path=/default/")));
 });
 
 test("cross-origin subresources preserve the page Origin", async () => {
@@ -397,4 +419,95 @@ test("hop-by-hop headers named by Connection are removed in both directions", as
     assert.equal(responseHeaders.has("x-upstream"), false);
     assert.equal(responseHeaders.get("content-type"), "text/plain");
     assert.equal(responseHeaders.get("content-length"), "2");
+});
+
+async function runProxyForResponseCookies({ url, headers, env = {}, makeUpstream }) {
+    const request = new Request(url, { headers });
+    applyWorkerEnv({ token_prefix: tokenPrefix, ...env }, request.url);
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async () => makeUpstream(),
+            responseModification: async ({ newResHeaders }) =>
+                new Response("ok", { headers: newResHeaders })
+        }
+    );
+    return context.res.headers.getSetCookie();
+}
+
+test("redirect responses store new cookies without copying existing target cookies", async () => {
+    const url = "https://proxy.example/default/https/example.com/login";
+    const existingSession = storedCookiePair(
+        "session=abc; Domain=.example.com; Path=/",
+        "https://example.com/login"
+    );
+    const headers = {
+        Cookie:
+            existingSession +
+            "; proxy_real_host=example.com; proxy_real_token=%2Fdefault%2F"
+    };
+    const makeUpstream = () =>
+        new Response(null, {
+            status: 302,
+            headers: {
+                Location: "https://www.example.com/dashboard",
+                "Set-Cookie": "fresh=1; Domain=.example.com; Path=/; HttpOnly"
+            }
+        });
+
+    const setCookies = await runProxyForResponseCookies({ url, headers, makeUpstream });
+    assert.equal(setCookies.length, 1);
+    assert.match(setCookies[0], /^siteproxy_c1_/);
+    assert.match(setCookies[0], /Path=\/default\//);
+    assert.match(setCookies[0], /HttpOnly/);
+    assert.equal(setCookies[0].includes("session"), false);
+    const freshPair = setCookies[0].split(";")[0];
+    const nextCookieHeader = buildCookieHeaderForTarget(
+        existingSession + "; " + freshPair,
+        "https://www.example.com/dashboard",
+        { method: "GET", headers: {} }
+    ).cookieHeader;
+    assert.match(nextCookieHeader, /session=abc/);
+    assert.match(nextCookieHeader, /fresh=1/);
+});
+
+test("redirect response cookies are not copied across registrable domains", async () => {
+    const setCookies = await runProxyForResponseCookies({
+        url: "https://proxy.example/default/https/example.com/login",
+        headers: { Cookie: "session=abc" },
+        makeUpstream: () =>
+            new Response(null, {
+                status: 302,
+                headers: {
+                    Location: "https://other.example.org/dashboard",
+                    "Set-Cookie": "fresh=1; Path=/"
+                }
+            })
+    });
+    assert.equal(setCookies.length, 1);
+    assert.match(setCookies[0], /^siteproxy_c1_/);
+    assert.match(setCookies[0], /Path=\/default\//);
+    const freshPair = setCookies[0].split(";")[0];
+    assert.equal(
+        buildCookieHeaderForTarget(freshPair, "https://other.example.org/dashboard", {
+            method: "GET",
+            headers: {}
+        }).cookieHeader,
+        ""
+    );
 });

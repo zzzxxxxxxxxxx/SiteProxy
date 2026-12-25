@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseProtocolHost, rewriteSetCookie, stripProxyCookies } from "../src/proxy/cookies.mjs";
+import {
+    buildCookieHeaderForTarget,
+    buildStoredDeletionSetCookie,
+    buildStoredSetCookie,
+    parseProtocolHost,
+    parseSetCookieForUrl,
+    stripProxyCookies
+} from "../src/proxy/cookies.mjs";
 import { applyWorkerEnv } from "../src/config.mjs";
 import { normalizeProxyRequest } from "../src/proxy/normalize.mjs";
 
@@ -214,22 +221,64 @@ test("target roots are canonicalized without dropping their query", async () => 
     }
 });
 
-test("rewritten cookies preserve deletion and bound persistent lifetime", () => {
-    const persistent = rewriteSetCookie(
-        "session=abc; Path=/; Max-Age=86400; HttpOnly",
-        "proxy.example",
-        "/default/https/example.com/"
+function storedCookiePair(setCookie, targetUrl, options = {}) {
+    const parsed = parseSetCookieForUrl(
+        setCookie,
+        new URL(targetUrl),
+        options.now === undefined ? 1000 : options.now
     );
-    assert.match(persistent, /Max-Age=1800/);
-    assert.doesNotMatch(persistent, /86400/);
+    assert.ok(parsed, "expected cookie to parse: " + setCookie);
+    const header = buildStoredSetCookie(parsed, {
+        commonPath: "/default/",
+        isHttpsProxy: Boolean(options.isHttpsProxy),
+        creationTime: options.creation === undefined ? 1000 : options.creation
+    });
+    return header.split(";")[0];
+}
 
-    const deleted = rewriteSetCookie(
-        "session=; Path=/; Max-Age=0",
-        "proxy.example",
-        "/default/https/example.com/"
+test("stored cookies keep their original lifetime and deletion markers", () => {
+    const persistent = parseSetCookieForUrl(
+        "session=abc; Path=/; Max-Age=86400; HttpOnly",
+        new URL("https://example.com/"),
+        1000
     );
-    assert.match(deleted, /Max-Age=0/);
-    assert.match(deleted, /Expires=Thu, 01 Jan 1970/);
+    assert.equal(persistent.maxAge, 86400);
+    assert.equal(persistent.httpOnly, true);
+    const stored = buildStoredSetCookie(persistent, {
+        commonPath: "/default/",
+        isHttpsProxy: true,
+        creationTime: 1000
+    });
+    assert.match(stored, /^siteproxy_c1_/);
+    assert.match(stored, /Path=\/default\//);
+    assert.doesNotMatch(stored, /Domain=/);
+    assert.match(stored, /Max-Age=86400/);
+    assert.match(stored, /HttpOnly/);
+    assert.match(stored, /; Secure/);
+    assert.match(stored, /SameSite=Lax/);
+
+    const deleted = parseSetCookieForUrl(
+        "session=; Path=/; Max-Age=0",
+        new URL("https://example.com/"),
+        1000
+    );
+    assert.equal(deleted.deletion, true);
+    const deletion = buildStoredSetCookie(deleted, {
+        commonPath: "/default/",
+        isHttpsProxy: false,
+        creationTime: 1000
+    });
+    assert.match(deletion, /Max-Age=0/);
+    assert.match(deletion, /Expires=Thu, 01 Jan 1970/);
+
+    const reset = buildStoredDeletionSetCookie("siteproxy_c1_abc", {
+        commonPath: "/default/",
+        isHttpsProxy: true
+    });
+    assert.match(reset, /^siteproxy_c1_abc=;/);
+    assert.match(reset, /Path=\/default\//);
+    assert.match(reset, /Max-Age=0/);
+    assert.match(reset, /; Secure/);
 });
 
 test("internal proxy preferences are never forwarded upstream", () => {
@@ -239,44 +288,119 @@ test("internal proxy preferences are never forwarded upstream", () => {
     assert.equal(cookie, "session=abc");
 });
 
-test("__Host- cookies are path-scoped on the proxy and restored upstream", () => {
-    const rewritten = rewriteSetCookie(
+test("__Host- cookies keep host-only root semantics when restored upstream", () => {
+    const pair = storedCookiePair(
         "__Host-GAPS=value; Path=/; Secure; HttpOnly",
-        "proxy.example",
-        "/default/https/accounts.google.com/"
+        "https://accounts.google.com/"
     );
-    assert.match(rewritten, /^siteproxy_h_GAPS=value/);
-    assert.doesNotMatch(rewritten, /^__Host-/);
-    assert.match(rewritten, /Path=\/default\/https\/accounts\.google\.com\//);
-    assert.equal(stripProxyCookies(rewritten.split(";")[0] + "; session=abc"), "__Host-GAPS=value; session=abc");
+    assert.equal(
+        buildCookieHeaderForTarget(pair + "; session=abc", "https://accounts.google.com/", {
+            method: "GET",
+            headers: {}
+        }).cookieHeader,
+        "__Host-GAPS=value; session=abc"
+    );
+    assert.equal(
+        parseSetCookieForUrl(
+            "__Host-GAPS=value; Path=/; HttpOnly",
+            new URL("https://accounts.google.com/"),
+            1000
+        ),
+        null
+    );
+    assert.equal(
+        parseSetCookieForUrl(
+            "__Host-GAPS=value; Path=/app; Secure",
+            new URL("https://accounts.google.com/"),
+            1000
+        ),
+        null
+    );
 });
 
-test("cookie security attributes match the proxy scheme", () => {
-    const onHttp = rewriteSetCookie(
-        "session=abc; Path=/; Secure; SameSite=None; Partitioned",
-        "proxy.example",
-        "/default/https/example.com/",
-        false
+test("stored cookie matching applies domain, path, secure, and SameSite rules", () => {
+    const domainPair = storedCookiePair(
+        "session=domain; Domain=.example.com; Path=/",
+        "https://example.com/",
+        { creation: 1000 }
     );
-    assert.doesNotMatch(onHttp, /;\s*Secure\b/i);
-    assert.doesNotMatch(onHttp, /SameSite\s*=\s*None/i);
-    assert.doesNotMatch(onHttp, /\bPartitioned\b/i);
+    const hostPair = storedCookiePair(
+        "hostonly=host; Path=/;",
+        "https://example.com/",
+        { creation: 2000 }
+    );
+    const pathPair = storedCookiePair(
+        "scoped=path; Domain=.example.com; Path=/app",
+        "https://example.com/app/login",
+        { creation: 3000 }
+    );
+    const securePair = storedCookiePair(
+        "secure=yes; Domain=.example.com; Path=/; Secure",
+        "https://example.com/",
+        { creation: 4000 }
+    );
+    const strictPair = storedCookiePair(
+        "strict=yes; Domain=.example.com; Path=/; SameSite=Strict",
+        "https://example.com/",
+        { creation: 5000 }
+    );
+    const nonePair = storedCookiePair(
+        "none=yes; Domain=.example.com; Path=/; SameSite=None; Secure",
+        "https://example.com/",
+        { creation: 6000 }
+    );
+    const raw = [
+        domainPair,
+        hostPair,
+        pathPair,
+        securePair,
+        strictPair,
+        nonePair,
+        "proxy_real_host=example.com; siteproxy_other=1; plain=legacy"
+    ].join("; ");
 
-    const onHttps = rewriteSetCookie(
-        "session=abc; Path=/; SameSite=None",
-        "proxy.example",
-        "/default/https/example.com/",
-        true
+    const subdomain = buildCookieHeaderForTarget(raw, "https://www.example.com/app/page", {
+        method: "GET",
+        headers: {}
+    });
+    assert.equal(
+        subdomain.cookieHeader,
+        "scoped=path; session=domain; secure=yes; strict=yes; none=yes; plain=legacy"
     );
-    assert.match(onHttps, /SameSite=None/);
-    assert.match(onHttps, /;\s*Secure\b/i);
 
-    const partitioned = rewriteSetCookie(
-        "session=abc; Path=/; Partitioned",
-        "proxy.example",
-        "/default/https/example.com/",
-        true
-    );
-    assert.match(partitioned, /\bPartitioned\b/i);
-    assert.match(partitioned, /;\s*Secure\b/i);
+    const crossSite = buildCookieHeaderForTarget(raw, "https://www.example.com/app/page", {
+        method: "GET",
+        headers: { referer: "https://other.example.org/" }
+    });
+    assert.equal(crossSite.cookieHeader, "none=yes; plain=legacy");
+
+    const topLevel = buildCookieHeaderForTarget(raw, "https://www.example.com/app/page", {
+        method: "GET",
+        headers: {
+            referer: "https://other.example.org/",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document"
+        }
+    });
+    assert.match(topLevel.cookieHeader, /session=domain/);
+    assert.doesNotMatch(topLevel.cookieHeader, /strict=yes/);
+
+    const insecure = buildCookieHeaderForTarget(raw, "http://www.example.com/app/page", {
+        method: "GET",
+        headers: {}
+    });
+    assert.doesNotMatch(insecure.cookieHeader, /secure=yes/);
+    assert.doesNotMatch(insecure.cookieHeader, /none=yes/);
+
+    const outsidePath = buildCookieHeaderForTarget(raw, "https://www.example.com/application", {
+        method: "GET",
+        headers: {}
+    });
+    assert.doesNotMatch(outsidePath.cookieHeader, /scoped=path/);
+
+    const otherDomain = buildCookieHeaderForTarget(raw, "https://other.example.org/", {
+        method: "GET",
+        headers: {}
+    });
+    assert.equal(otherDomain.cookieHeader, "plain=legacy");
 });

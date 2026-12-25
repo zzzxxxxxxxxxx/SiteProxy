@@ -19,14 +19,18 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 
 - **密码式访问控制**：`token_prefix` 同时充当访问路径和密码，不知道完整前缀就无法使用代理。
 - **公网路径伪装**：使用非 `/default/` 的 `token_prefix` 时，站点根路径显示通用 nginx 欢迎页，token 范围外的其他路径显示 nginx 404，减少被批量扫描和攻击的暴露面。
-- **完整页面代理**：服务端改写重定向地址、Refresh、HTML/CSS 中的 URL、import map 和 speculation rules，并注入客户端脚本处理 JavaScript 运行时动态生成的 URL。
+- **完整页面代理**：服务端改写重定向地址、Refresh、HTML/CSS 中的 URL、import map 和 speculation rules，并注入客户端脚本处理 JavaScript 运行时动态生成的 URL；注入点扫描会跳过注释和 script/style 等原始文本区域。
 - **Service Worker 接管**：浏览器端注册 `siteproxy_service_worker.js`，负责动态请求转发、请求体解码和超大响应头还原。
-- **Cookie 隔离**：把上游网站的 `Set-Cookie` 作用域限制在代理前缀下，按代理是否 HTTPS 归一化 `Secure`、`SameSite=None` 和 `Partitioned`，并用内部 Cookie 记录当前目标站点；目标站点兜底 Cookie 仅在 token Cookie 匹配当前 `token_prefix` 时生效。
+- **Cookie 隔离**：把上游网站的 `Set-Cookie` 存成代理 token 路径下的内部 Cookie，编码保留原始 `Domain`、`Path`、`Secure`、`HttpOnly`、`SameSite` 和有效期；每次请求按目标主机、路径、协议和 SameSite 过滤后重建 `Cookie` 头，浏览器端 `document.cookie` 与 `CookieStore` 也只暴露当前目标匹配的 Cookie；`CookieStore` 的 `expires` 返回真实过期时间，并支持 `onchange`/`change` 事件。
+- **Cookie 过滤**：跨协议或子域跳转不再复制 Cookie，而是根据已保存的原始属性决定目标请求携带哪些 Cookie；目标站点兜底 Cookie 仅在 token Cookie 匹配当前 `token_prefix` 时生效。
+- **同源存储隔离**：浏览器端脚本按目标站点 origin 为 `localStorage`/`sessionStorage` 的键、属性访问和枚举加命名空间，并过滤 `storage` 事件中的其他目标数据；代理内部顶栏状态使用独立键。
+- **传统字符集兼容**：从 HTTP `Content-Type`、HTML meta 和 CSS `@charset` 识别 GBK、Shift_JIS、windows-1252 等字符集，解码并改写后统一以 UTF-8 输出，同时更新响应头和页面内字符集声明。
 - **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`，未改写的 gzip/br 响应会按运行环境是否已自动解压同步移除过期的编码头。
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：Worker 直接返回上游 WebSocket 连接，支持双向消息、子协议、Cookie 和页面真实 `Origin`；浏览器端恢复原始 `WebSocket.url`，并兼容传入已代理的 WebSocket 地址。
-- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体。
-- **流媒体兼容**：自动改写 HLS/DASH manifest。
+- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体；同时覆盖 iframe/frame 的 `.src`、命名空间属性（如 SVG `xlink:href`）以及运行时写入的 CSS URL。
+- **流媒体与 Web App Manifest**：自动改写 HLS/DASH manifest 以及 `application/manifest+json`/`.webmanifest` 中的启动地址、图标、截图、快捷方式等 URL。
+- **静态资源缓存**：通过 Workers Cache API 缓存公开的图片、字体、音视频、CSS/JS、wasm、PDF 和 manifest 等静态 GET 响应；缓存键包含 token 和目标 URL，带 `Set-Cookie`、`private`/`no-store`、`Authorization`、`Range` 或请求 `no-cache` 的请求/响应会跳过。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
 - **响应头清洗**：删除会在代理域名上产生作用的 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP、`Accept-CH`、`Referrer-Policy`、`Permissions-Policy`、`WWW-Authenticate`、`Speculation-Rules` 等目标响应头，并移除 `Connection` 声明的逐跳头。
 - **请求诊断**：每个请求返回 `X-SiteProxy-Request-Id`；页面出现网络失败时显示可展开的 SiteProxy 诊断按钮。
@@ -63,6 +67,7 @@ npm run build
 
 如果不想让 `token_prefix` 以明文显示，可以在 Variables and Secrets 中把它添加为 Secret，不会影响代码读取。
 缺少 `token_prefix` 时所有请求会返回 `503`，不会退回到公开默认密码。
+Cookie 隔离和按目标过滤自动生效，无需额外配置。
 
 **方式二：连接 GitHub**
 
@@ -114,7 +119,7 @@ SITEPROXY_TOKEN_PREFIX='/your-password/' \
   workerd serve workerd.capnp
 ```
 
-默认监听 `127.0.0.1:5006`。`workerd.capnp` 将 `token_prefix` 作为环境变量绑定，并显式配置 `internet` 服务仅允许 `public`、拒绝 `private` 和 `local` 地址。
+默认监听 `127.0.0.1:5006`。`workerd.capnp` 将 `token_prefix` 作为环境变量绑定，并显式配置 `internet` 服务仅允许 `public`、拒绝 `private` 和 `local` 地址。Cookie 过滤自动生效，无需额外配置。默认 workerd 配置没有可用的 Cache API，静态缓存会自动跳过；Cloudflare Workers 使用平台默认缓存。
 
 Release 产物可以直接用于 VPS。将 `worker.js` 与 `workerd.capnp` 放在同一目录即可，无需 Node 应用运行时或 `node_modules`。需要单文件服务程序时也可使用 `workerd compile` 生成包含配置和源码的平台相关二进制。
 
@@ -188,28 +193,30 @@ Hono 应用（workerd / Cloudflare Worker）
 2. **清理响应策略**：删除 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP、报告和传输提示、要求浏览器将功能绑定到目标源的策略头等会错误地作用于代理域名的响应头，并移除 `Connection` 声明的逐跳头。
 3. **首页与 Service Worker**：token 根路径返回内置首页；`{token_prefix}siteproxy_service_worker.js` 返回带有当前配置前缀的 Service Worker 脚本。
 4. **规范化目标地址**：`src/proxy/normalize.mjs` 把 token 路径、Referer、代理 Cookie 等不同来源的路径统一成 `{token_prefix}{protocol}/{host}/...`。
-5. **校验并转发请求**：`src/security/target.mjs` 拒绝私网和本地目标；`src/proxy/request.mjs` 过滤内部 Cookie、代理特征请求头和 `Connection` 声明的逐跳头，重写 `Referer`/`Origin`，然后用 `redirect: "manual"` 请求上游。workerd 的 `internet` 服务只允许公网地址，并在 DNS 解析和连接阶段再次执行限制。
-6. **改写响应**：`src/proxy/response.mjs` 改写 `Location`、`Refresh`、HTML/JS/CSS、import map/speculation rules 和 HLS/DASH；下载、Range、206、204/205/304 及非 UTF-8 页面走安全透传路径，避免损坏响应。
+5. **校验并转发请求**：`src/security/target.mjs` 拒绝私网和本地目标；`src/proxy/request.mjs` 过滤内部 Cookie、代理特征请求头和 `Connection` 声明的逐跳头，重写 `Referer`/`Origin`，先尝试命中静态资源缓存，再用 `redirect: "manual"` 请求上游。workerd 的 `internet` 服务只允许公网地址，并在 DNS 解析和连接阶段再次执行限制。
+6. **改写响应**：`src/proxy/response.mjs` 改写 `Location`、`Refresh`、HTML/JS/CSS、import map/speculation rules、HLS/DASH 和 Web App Manifest；下载、Range、206、204/205/304 及无法解码的字符集页面走安全透传路径，避免损坏响应。
 
 ### 响应改写要点
 
-- **HTML**：改写 `src`、`href`、`action`、`formaction`、`poster`、`srcset`、`imagesrcset`、内联样式里的 `url(...)` 等 URL；重写 import map 的导入值、URL 形式的键和 scope，重写 speculation rules 的预取/预渲染 URL，并移除 import map 中失效的 `integrity`；改写 `<meta http-equiv="refresh">` 的目标地址。移除 `<script>`/`<link>` 的 SRI `integrity` 属性，并注入引导脚本。动态插入或修改的节点会由客户端 DOM Hook 继续处理。
+- **HTML**：改写 `src`、`href`、`action`、`formaction`、`poster`、`srcset`、`imagesrcset`、内联样式里的 `url(...)` 等 URL；重写 import map 的导入值、URL 形式的键和 scope，重写 speculation rules 的预取/预渲染 URL，并移除 import map 中失效的 `integrity`；改写 `<meta http-equiv="refresh">` 的目标地址。移除 `<script>`/`<link>` 的 SRI `integrity` 属性，并注入引导脚本；注入点按标签扫描并跳过注释与原始文本元素，不会把脚本字符串或注释里的 `<head>` 当作真实标签。动态插入或修改的节点会由客户端 DOM Hook 继续处理。
 - **JavaScript**：用一个轻量词法扫描器替换 `location` 标识符、`window.location` 赋值等，跳过字符串、注释和正则字面量，并递归处理模板字符串中的表达式；同时插入 location guard，避免脚本在注入前读取代理地址。
-- **CSS**：只改写 `url(...)`，不替换标识符。
-- **字符集**：UTF-8/ASCII 页面正常改写；未提供可靠转码器的传统字符集保留原字节，避免错误转码或错误标记。
+- **CSS**：改写 `url(...)` 和 `@import "..."`，不替换标识符；浏览器端还会处理 `CSSStyleDeclaration`、`CSSStyleSheet` 和 `<style>` 文本中的动态 URL。
+- **字符集**：优先按 BOM 和 HTTP `Content-Type` 判断，其次读取 HTML meta 或 CSS `@charset`；支持的 GBK、Shift_JIS、windows-1252 等传统字符集会被解码、改写并统一重新编码为 UTF-8，同时更新响应头、HTML meta 和 CSS `@charset`。运行时不支持的字符集保持原字节透传，不做错误标记。
 - **下载与 Range**：`Content-Disposition: attachment`、HEAD、Range 和 206 响应不注入页面，保留原始字节、长度和范围头。
-- **HLS/DASH**：改写绝对、协议相对和根相对的分片地址；相对地址交给浏览器自然解析。manifest 超过 2 MB 或解码失败时原样透传。
+- **HLS/DASH 与 Web App Manifest**：HLS/DASH 改写绝对、协议相对和根相对的分片地址；Web App Manifest 改写 `start_url`、`scope`、`id`、`icons`、`screenshots`、`shortcuts`、`file_handlers`、`protocol_handlers`、`related_applications`、`scope_extensions`、`note_taking` 和 `share_target` 中的 URL。相对地址交给浏览器自然解析；manifest 超过 2 MB、JSON 无法解析或解码失败时原样透传。
 - **重定向**：`301/302/303/307/308` 的 `Location` 会被改写回代理前缀。
 - **Refresh**：`Refresh` 响应头和 HTML meta refresh 中的目标地址会按当前文档 URL 解析后改写回代理前缀；非 HTTP(S) 目标会被移除，仅包含延迟的 Refresh 保持不变。
-- **Cookie**：上游 `Set-Cookie` 的 `Domain` 改为代理域名、`Path` 改为对应的 token 路径，非删除类 Cookie 统一追加 `Max-Age=1800`；HTTP 代理会移除 `Secure`、`SameSite=None` 和 `Partitioned`，HTTPS 代理在 `SameSite=None`/`Partitioned` 缺少 `Secure` 时补上。响应同时下发 `proxy_real_protocol`、`proxy_real_host` 和 `proxy_real_token` 三个内部 Cookie，作为后续请求的目标站点兜底信息；只有 `proxy_real_token` 与当前 `token_prefix` 匹配时才会采信兜底 Cookie。
+- **Cookie**：上游 `Set-Cookie` 会写入代理 token 路径下的内部 Cookie，原始名称、`Domain`、`Path`、`Secure`、`HttpOnly`、`SameSite` 和有效期编码保存在 Cookie 名称和值中；HTTP 代理不写 `Secure`，HTTPS 代理补充 `Secure`，目标 `SameSite=None` 仅在 HTTPS 代理下保留为 `None`。后续请求按目标 URL 过滤并重建 `Cookie` 头，浏览器端 `document.cookie` 与 `CookieStore` 只返回当前目标匹配的 Cookie，内部 `proxy_real_*` 等 Cookie 不暴露给目标页面；`CookieStore.get/getAll` 返回真实 `expires`（会话 Cookie 为 `null`），并支持 `onchange` 与 `change` 事件。响应还会下发 `proxy_real_protocol`、`proxy_real_host` 和 `proxy_real_token` 三个内部 Cookie 作为目标站点兜底信息；只有 `proxy_real_token` 与当前 `token_prefix` 匹配时才会采信兜底 Cookie。
+- **Cookie 兼容**：旧版未编码的普通 Cookie 和 `siteproxy_h_` 前缀 Cookie 仍会在当前目标请求中转发或恢复为 `__Host-`；后续请求会逐步写入新格式。目标 Cookie 的 `__Host-`/`__Secure-` 前缀、IP 主机和公共后缀校验按目标 URL 处理。
 
 ### 实现细节
 
 - **超大响应头**：单个响应头超过 4096 字符时，如果请求带有 `siteproxy-sw: 1`（表示浏览器端已注册 Service Worker），该响应头会从响应头中移除，编码进响应体；否则直接丢弃。编码格式为魔数 `\0\0SITEPROXYHDR\0`、4 字节大端 JSON 长度、JSON 头、原始 body，并带上 `x-siteproxy-body-headers: 1`，由 Service Worker 解包。SSE 流式响应的超限头会被直接丢弃。
-- **Cookie 超限**：Cookie 在 12 KB 以内正常转发；真正超过安全上限时，本轮请求改用匿名 Cookie 并清理该目标路径的浏览器 Cookie，避免返回 `431` 卡住页面。
+- **Cookie 超限**：Cookie 在 12 KB 以内正常转发；真正超过安全上限时，本轮请求改用匿名 Cookie 并清理该目标已保存的内部 Cookie，避免返回 `431` 卡住页面。
+- **静态缓存**：只缓存 GET、状态码 200、无 `Set-Cookie`、无 `private`/`no-store`/`no-cache`/`max-age=0`、`Vary` 不含 `Cookie`/`Authorization`/`*` 且内容类型属于静态资源白名单的响应；默认跳过超过 16 MB 的响应。响应没有 `max-age`/`s-maxage` 时，仅给缓存副本补充 `public, max-age=300`，不改变返回给浏览器的响应。Cache API 未配置或调用失败时会静默回退到上游请求。
 - **请求头清洗**：删除 `siteproxy*`、`cf-*`、`x-forwarded*`、`forwarded`、`via`、`x-real-ip` 等代理或转发特征头，以及 `Connection` 及其他逐跳头；`Connection` 中点名的端到端头不会被删除。随后设置目标的 `Host`，并固定使用 `Accept-Encoding: gzip`。
 - **目标地址防护**：应用层先拒绝私网和本地字面量；workerd 网络层只允许公网目标，并在 DNS 结果和实际连接阶段执行 CIDR 限制。
-- **WebSocket**：浏览器把目标 WebSocket 改写到普通目标路径，并附加 `siteproxy_ws_origin` 标记；服务端移除标记后完成上游握手，Worker 直接返回上游 WebSocket 连接。请求头在清洗内部和代理特征头后整体转发；目标 Cookie、子协议和页面真实 `Origin` 会转发给上游。
+- **WebSocket**：浏览器把目标 WebSocket 改写到普通目标路径，并附加 `siteproxy_ws_origin` 标记；服务端移除标记后完成上游握手，Worker 直接返回上游 WebSocket 连接。请求头在清洗内部和代理特征头后整体转发；目标 Cookie 会按目标 URL 过滤后转发，子协议和页面真实 `Origin` 也会转发给上游。
 - **响应大小**：需要改写的 HTML/JS/CSS 默认最多缓冲 8 MB；超限后改为流式透传。manifest 上限为 2 MB。
 - **Service Worker**：接管 token 作用域下的请求，处理动态请求的目标主机判定、请求体中的代理 URL 解码和超大响应头还原。
 
@@ -227,8 +234,9 @@ Hono 应用（workerd / Cloudflare Worker）
 │   │   ├── service-worker.mjs # 带配置前缀的 Service Worker
 │   ├── proxy/
 │   │   ├── normalize.mjs      # 目标 URL 规范化
-│   │   ├── request.mjs        # 上游请求、请求头/Cookie 清洗与超限恢复
+│   │   ├── request.mjs        # 上游请求、请求头/Cookie 清洗、静态缓存与超限恢复
 │   │   ├── response.mjs       # 响应解压、注入、Range、manifest、大响应头
+│   │   ├── cache.mjs          # Workers Cache API 静态资源缓存
 │   │   ├── websocket.mjs      # Workers WebSocket 直通桥接
 │   │   ├── headers.mjs        # 响应策略清洗与代理页面安全头
 │   │   ├── encoding.mjs       # Workers 解压工具
@@ -236,7 +244,7 @@ Hono 应用（workerd / Cloudflare Worker）
 │   ├── security/target.mjs    # 私网/本地目标拦截
 │   ├── rewrite/
 │   │   ├── index.mjs          # HTML/JS/CSS 的 URL 与标识符改写
-│   │   ├── manifest.mjs       # HLS/DASH 改写
+│   │   ├── manifest.mjs       # HLS/DASH 与 Web App Manifest 改写
 │   │   └── search.mjs         # 搜索跳转解码
 │   ├── embedded/index.mjs     # 构建期文本资产入口
 │   └── assets/
@@ -278,12 +286,16 @@ Hono 应用（workerd / Cloudflare Worker）
 
 - **只有 token 保护**：没有账号体系，token 泄露等于代理被公开使用。
 - **CSP 被移除**：为了注入客户端脚本，上游的 CSP 和报告类响应头不会保留，目标页面的内容安全策略不再生效。
-- **只改写可识别的响应**：仅对状态码小于 500 的 HTML/JavaScript/CSS、HLS 和 DASH 做内容改写，其他类型原样转发。
+- **只改写可识别的响应**：仅对状态码小于 500 的 HTML/JavaScript/CSS、HLS、DASH 和 Web App Manifest 做内容改写，其他类型原样转发。
 - **内存占用**：需要改写的 HTML/JS/CSS 最多缓冲 8 MB，超过后流式透传；这部分内容仍可能触及平台响应体限制。
-- **Cookie 有效期**：被改写的非删除类 Cookie 会统一追加 `Max-Age=1800`（约 30 分钟）。
+- **Cookie 有效期**：代理保留上游 `Max-Age`/`Expires`，不再统一截断为 30 分钟；代理无法完全模拟浏览器地址栏和第三方上下文中的全部 SameSite/Cookie 规则，依赖复杂跨站 Cookie 的站点可能需要调整。
+- **Cookie 过滤范围**：重定向不再复制 Cookie；`document.cookie`、`CookieStore` 和服务端 `Cookie` 头都已按目标过滤，但绕过页面 API 直接读取代理 Cookie 的场景（如开发者工具、恶意扩展）不在隔离范围内。
+- **静态缓存的边界**：缓存是尽力而为的；workerd 默认配置未启用 Cache API，Cloudflare Workers 之外的部署需要自行配置缓存服务。缓存不包含 HTML 和 JSON，且遇到带 `Set-Cookie`、私有缓存指令或 `Cookie`/`Authorization` `Vary` 的响应会跳过。
+- **HTML 注入点扫描**：不是完整的 HTML5 解析器；能跳过常见注释、声明和原始文本元素，但遇到高度畸形的标签结构时仍可能和浏览器解析结果有差异。
 - **导航保护依赖 Navigation API**：Firefox 和旧版 Safari 中，页面脚本直接赋值 `location` 逃逸时可能仍会离开代理。
 - **WebSocket 延迟与空闲限制**：所有消息都经过代理；部署在 Cloudflare 时，免费套餐的空闲连接和运行时间限制仍然适用。
-- **传统字符集页面**：非 UTF-8/ASCII 页面为了保持字节正确性会跳过内容注入，因此其链接可能无法完全代理。
+- **传统字符集页面**：只处理运行环境 `TextDecoder` 支持的字符集；无法识别的字符集仍会跳过内容注入，因此链接可能无法完全代理。
+- **存储隔离范围**：所有目标页面仍共用代理域名源。命名空间隔离只覆盖常规 `localStorage`/`sessionStorage` 访问，`IndexedDB`、OPFS、Cache API、`BroadcastChannel` 和同源 iframe 直接访问其他窗口存储未隔离。旧版本写入的未命名空间存储不会迁移，升级后目标网站可能需要重新登录或初始化本地数据。
 - **站点兼容性**：依赖严格 CSP、复杂登录流程或特殊协议的网站可能无法正常使用；YouTube 等站点可能受反爬策略影响。
 - **登录页风险**：代理页面可能被用于钓鱼，客户端会插入顶部警告条；请不要在通过代理打开的页面中输入敏感信息。
 - **Service Worker 依赖 HTTPS**：非 localhost 的纯 HTTP 部署无法注册 Service Worker，动态 URL 处理和大响应头还原会失效。

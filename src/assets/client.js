@@ -498,6 +498,1219 @@
                 }
                 window.setProtocolFromProxyPrefixedURL = setProtocolFromProxyPrefixedURL;
             })();
+            // COOKIE_JAR_START
+            (function () {
+                window.cookieInterceptionRan = true;
+                let tokenCookiePath = config_token_prefix;
+                if (!tokenCookiePath.startsWith("/")) {
+                    tokenCookiePath = "/" + tokenCookiePath;
+                }
+                if (!tokenCookiePath.endsWith("/")) {
+                    tokenCookiePath += "/";
+                }
+                let targetPathPrefix =
+                    tokenCookiePath + proxy_real_protocol + "/" + proxy_real_host + "/";
+                const storedCookiePrefix = "siteproxy_c1_";
+                const sameSiteCodes = { Strict: "S", Lax: "L", None: "N" };
+                const sameSiteValues = { S: "Strict", L: "Lax", N: "None" };
+                const twoLevelSuffixes = new Set(["co.uk", "com.cn", "com.au", "co.jp", "co.kr", "com.br"]);
+                const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+                if (!cookieDescriptor) {
+                    return;
+                }
+                const originalCookieGetter = cookieDescriptor.get;
+                const originalCookieSetter = cookieDescriptor.set;
+                let nativeCookieStore = null;
+                try {
+                    nativeCookieStore = window.cookieStore;
+                } catch (error) {
+                    nativeCookieStore = null;
+                }
+                const useNativeCookieEvents = Boolean(
+                    nativeCookieStore &&
+                    typeof nativeCookieStore.addEventListener === "function"
+                );
+                function currentTargetPath() {
+                    const pathname = window.location.pathname || "/";
+                    if (pathname.startsWith(targetPathPrefix)) {
+                        const rest = pathname.slice(targetPathPrefix.length);
+                        return rest ? "/" + rest : "/";
+                    }
+                    if (pathname === targetPathPrefix.slice(0, -1)) {
+                        return "/";
+                    }
+                    return "/";
+                }
+                function currentTargetUrl() {
+                    return new URL(proxy_real_protocol + "://" + proxy_real_host + currentTargetPath());
+                }
+                function base64UrlEncode(text) {
+                    const bytes = new TextEncoder().encode(String(text));
+                    let binary = "";
+                    for (const byte of bytes) {
+                        binary += String.fromCharCode(byte);
+                    }
+                    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+                }
+                function base64UrlDecode(text) {
+                    const input = String(text);
+                    if (!/^[A-Za-z0-9_-]*$/.test(input)) {
+                        return null;
+                    }
+                    const remainder = input.length % 4;
+                    if (remainder === 1) {
+                        return null;
+                    }
+                    const padded =
+                        input.replace(/-/g, "+").replace(/_/g, "/") +
+                        (remainder === 2 ? "==" : remainder === 3 ? "=" : "");
+                    try {
+                        const binary = atob(padded);
+                        const bytes = new Uint8Array(binary.length);
+                        for (let index = 0; index < binary.length; index += 1) {
+                            bytes[index] = binary.charCodeAt(index);
+                        }
+                        return new TextDecoder().decode(bytes);
+                    } catch (error) {
+                        return null;
+                    }
+                }
+                function encodeStoredCookieIdentity(name, domain, path) {
+                    return storedCookiePrefix + base64UrlEncode(name + "\u0000" + domain + "\u0000" + path);
+                }
+                function decodeStoredCookieIdentity(storedName) {
+                    if (!String(storedName).startsWith(storedCookiePrefix)) {
+                        return null;
+                    }
+                    const decoded = base64UrlDecode(String(storedName).slice(storedCookiePrefix.length));
+                    if (decoded === null) {
+                        return null;
+                    }
+                    const parts = decoded.split("\u0000");
+                    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+                        return null;
+                    }
+                    return {
+                        name: parts[0],
+                        domain: parts[1],
+                        path: parts[2]
+                    };
+                }
+                function encodeStoredCookieValue(cookie, creationTime) {
+                    let metadata =
+                        "1" +
+                        (cookie.hostOnly ? "1" : "0") +
+                        (cookie.secure ? "1" : "0") +
+                        (sameSiteCodes[cookie.sameSite] || "L") +
+                        Number(creationTime).toString(36);
+                    if (typeof cookie.expiresAt === "number" && Number.isFinite(cookie.expiresAt)) {
+                        metadata += "." + cookie.expiresAt.toString(36);
+                    }
+                    return metadata + "!" + cookie.value;
+                }
+                function decodeStoredCookieValue(storedValue) {
+                    const value = String(storedValue);
+                    const separator = value.indexOf("!");
+                    if (separator <= 0) {
+                        return null;
+                    }
+                    const metadataParts = value.slice(0, separator).split(".");
+                    if (metadataParts.length > 2) {
+                        return null;
+                    }
+                    const metadata = metadataParts[0];
+                    if (metadata.length < 5 || metadata[0] !== "1") {
+                        return null;
+                    }
+                    const hostOnly = metadata[1] === "1";
+                    const secure = metadata[2] === "1";
+                    const sameSite = sameSiteValues[metadata[3]];
+                    const creation = parseInt(metadata.slice(4), 36);
+                    if (!sameSite || Number.isNaN(creation)) {
+                        return null;
+                    }
+                    let expiresAt = null;
+                    if (metadataParts.length === 2) {
+                        if (!/^-?[0-9a-z]+$/i.test(metadataParts[1])) {
+                            return null;
+                        }
+                        const parsedExpiresAt = parseInt(metadataParts[1], 36);
+                        if (Number.isNaN(parsedExpiresAt)) {
+                            return null;
+                        }
+                        expiresAt = parsedExpiresAt;
+                    }
+                    return {
+                        hostOnly: hostOnly,
+                        secure: secure,
+                        sameSite: sameSite,
+                        creation: creation,
+                        expiresAt: expiresAt,
+                        value: value.slice(separator + 1)
+                    };
+                }
+                function defaultCookiePath(pathname) {
+                    const path = String(pathname || "/");
+                    if (path === "" || path[0] !== "/") {
+                        return "/";
+                    }
+                    const lastSlash = path.lastIndexOf("/");
+                    if (lastSlash <= 0) {
+                        return "/";
+                    }
+                    return path.slice(0, lastSlash);
+                }
+                function cookiePathMatches(requestPath, cookiePath) {
+                    const path = String(requestPath || "/");
+                    const scope = String(cookiePath || "/");
+                    if (path === scope) {
+                        return true;
+                    }
+                    if (!path.startsWith(scope)) {
+                        return false;
+                    }
+                    if (scope.endsWith("/")) {
+                        return true;
+                    }
+                    return path[scope.length] === "/";
+                }
+                function isIpHostname(hostname) {
+                    const host = String(hostname || "").replace(/^\[|\]$/g, "");
+                    return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(":");
+                }
+                function isPublicSuffixDomain(domain) {
+                    const value = String(domain || "").toLowerCase();
+                    if (!value.includes(".")) {
+                        return true;
+                    }
+                    const labels = value.split(".").filter(Boolean);
+                    const lastTwo = labels.slice(-2).join(".");
+                    return labels.length === 2 && twoLevelSuffixes.has(lastTwo);
+                }
+                function hostnameMatchesCookieDomain(hostname, domain, hostOnly) {
+                    const host = String(hostname || "").toLowerCase();
+                    const value = String(domain || "").toLowerCase();
+                    if (host === value) {
+                        return true;
+                    }
+                    if (hostOnly || isIpHostname(host)) {
+                        return false;
+                    }
+                    return host.endsWith("." + value);
+                }
+                function normalizeSameSite(value) {
+                    const normalized = String(value || "").trim().toLowerCase();
+                    if (normalized === "strict") {
+                        return "Strict";
+                    }
+                    if (normalized === "none") {
+                        return "None";
+                    }
+                    return "Lax";
+                }
+                function unquoteAttribute(value) {
+                    const text = String(value || "").trim();
+                    if (text.length >= 2 && text[0] === '"' && text[text.length - 1] === '"') {
+                        return text.slice(1, -1);
+                    }
+                    return text;
+                }
+                function parseCookieForCurrentTarget(cookieString) {
+                    const targetUrl = currentTargetUrl();
+                    const now = Date.now();
+                    const parts = String(cookieString).split(";");
+                    const first = parts.shift();
+                    if (!first) {
+                        return null;
+                    }
+                    const equalsIndex = first.indexOf("=");
+                    if (equalsIndex <= 0) {
+                        return null;
+                    }
+                    const name = first.slice(0, equalsIndex).trim();
+                    const value = first.slice(equalsIndex + 1).trim();
+                    if (!name || !/^[!#$%&'*+\-.^_\x60|~0-9A-Za-z]+$/.test(name)) {
+                        return null;
+                    }
+                    let domainAttribute = "";
+                    let pathAttribute = "";
+                    let maxAge = null;
+                    let expiresRaw = null;
+                    let expiresAt = null;
+                    let secure = false;
+                    let sameSite = "Lax";
+                    for (const part of parts) {
+                        const trimmed = part.trim();
+                        if (!trimmed) {
+                            continue;
+                        }
+                        const attributeEquals = trimmed.indexOf("=");
+                        const key = (
+                            attributeEquals === -1 ? trimmed : trimmed.slice(0, attributeEquals)
+                        )
+                            .trim()
+                            .toLowerCase();
+                        const rawValue =
+                            attributeEquals === -1 ? "" : trimmed.slice(attributeEquals + 1).trim();
+                        const attributeValue = unquoteAttribute(rawValue);
+                        if (key === "domain") {
+                            domainAttribute = attributeValue;
+                        } else if (key === "path") {
+                            pathAttribute = attributeValue;
+                        } else if (key === "max-age") {
+                            if (/^-?\d+$/.test(attributeValue)) {
+                                maxAge = Number(attributeValue);
+                            }
+                        } else if (key === "expires") {
+                            const parsed = Date.parse(attributeValue);
+                            if (!Number.isNaN(parsed)) {
+                                expiresAt = parsed;
+                                expiresRaw = attributeValue;
+                            }
+                        } else if (key === "secure") {
+                            secure = true;
+                        } else if (key === "samesite") {
+                            sameSite = normalizeSameSite(attributeValue);
+                        }
+                    }
+                    if (secure && targetUrl.protocol !== "https:") {
+                        return null;
+                    }
+                    const hostname = targetUrl.hostname.toLowerCase();
+                    let domain = hostname;
+                    let hostOnly = true;
+                    if (domainAttribute) {
+                        const normalizedDomain = domainAttribute.toLowerCase().replace(/^\.+/, "");
+                        if (normalizedDomain) {
+                            if (!hostnameMatchesCookieDomain(hostname, normalizedDomain, false)) {
+                                return null;
+                            }
+                            if (
+                                normalizedDomain !== hostname &&
+                                isPublicSuffixDomain(normalizedDomain)
+                            ) {
+                                return null;
+                            }
+                            domain = normalizedDomain;
+                            hostOnly = false;
+                        }
+                    }
+                    const path = pathAttribute.startsWith("/")
+                        ? pathAttribute
+                        : defaultCookiePath(targetUrl.pathname);
+                    if (name.startsWith("__Secure-") && !secure) {
+                        return null;
+                    }
+                    if (
+                        name.startsWith("__Host-") &&
+                        (!secure || !hostOnly || path !== "/" || domainAttribute)
+                    ) {
+                        return null;
+                    }
+                    let effectiveExpiresAt = null;
+                    if (maxAge !== null) {
+                        effectiveExpiresAt = now + maxAge * 1000;
+                    } else if (expiresAt !== null) {
+                        effectiveExpiresAt = expiresAt;
+                    }
+                    const deletion = effectiveExpiresAt !== null && effectiveExpiresAt <= now;
+                    return {
+                        name: name,
+                        value: value,
+                        domain: domain,
+                        hostOnly: hostOnly,
+                        path: path,
+                        secure: secure,
+                        sameSite: sameSite,
+                        maxAge: maxAge,
+                        expires: expiresRaw,
+                        expiresAt: effectiveExpiresAt,
+                        deletion: deletion
+                    };
+                }
+                function findStoredCreation(rawCookieHeader, storedName) {
+                    for (const part of String(rawCookieHeader || "").split(";")) {
+                        const equalsIndex = part.indexOf("=");
+                        if (equalsIndex === -1) {
+                            continue;
+                        }
+                        if (part.slice(0, equalsIndex).trim() !== storedName) {
+                            continue;
+                        }
+                        const decoded = decodeStoredCookieValue(part.slice(equalsIndex + 1).trim());
+                        if (decoded) {
+                            return decoded.creation;
+                        }
+                    }
+                    return null;
+                }
+                function readCookieItems(targetUrl) {
+                    const rawCookieHeader = originalCookieGetter.call(document) || "";
+                    targetUrl = targetUrl || currentTargetUrl();
+                    const hostname = targetUrl.hostname.toLowerCase();
+                    const targetPath = targetUrl.pathname || "/";
+                    const targetIsHttps = targetUrl.protocol === "https:";
+                    const matches = [];
+                    let sequence = 0;
+                    for (const part of rawCookieHeader.split(";")) {
+                        const equalsIndex = part.indexOf("=");
+                        if (equalsIndex === -1) {
+                            continue;
+                        }
+                        const cookieName = part.slice(0, equalsIndex).trim();
+                        const cookieValue = part.slice(equalsIndex + 1).trim();
+                        if (!cookieName) {
+                            continue;
+                        }
+                        if (cookieName.startsWith(storedCookiePrefix)) {
+                            const identity = decodeStoredCookieIdentity(cookieName);
+                            const stored = decodeStoredCookieValue(cookieValue);
+                            if (!identity || !stored) {
+                                continue;
+                            }
+                            if (
+                                !hostnameMatchesCookieDomain(
+                                    hostname,
+                                    identity.domain,
+                                    stored.hostOnly
+                                )
+                            ) {
+                                continue;
+                            }
+                            if (!cookiePathMatches(targetPath, identity.path)) {
+                                continue;
+                            }
+                            if (stored.secure && !targetIsHttps) {
+                                continue;
+                            }
+                            matches.push({
+                                name: identity.name,
+                                value: stored.value,
+                                pathLength: identity.path.length,
+                                creation: stored.creation,
+                                sequence: sequence++,
+                                domain: identity.domain,
+                                path: identity.path,
+                                hostOnly: stored.hostOnly,
+                                secure: stored.secure,
+                                sameSite: stored.sameSite,
+                                expiresAt: stored.expiresAt
+                            });
+                            continue;
+                        }
+                        if (cookieName.startsWith("siteproxy_h_")) {
+                            matches.push({
+                                name: "__Host-" + cookieName.slice("siteproxy_h_".length),
+                                value: cookieValue,
+                                pathLength: 0,
+                                creation: 0,
+                                sequence: sequence++,
+                                domain: hostname,
+                                path: "/",
+                                hostOnly: true,
+                                secure: targetIsHttps,
+                                sameSite: "Lax",
+                                expiresAt: null
+                            });
+                            continue;
+                        }
+                        if (/^(?:proxy_real_|siteproxy_|__siteproxy_)/i.test(cookieName)) {
+                            continue;
+                        }
+                        matches.push({
+                            name: cookieName,
+                            value: cookieValue,
+                            pathLength: 0,
+                            creation: 0,
+                            sequence: sequence++,
+                            domain: hostname,
+                            path: "/",
+                            hostOnly: true,
+                            secure: targetIsHttps,
+                            sameSite: "Lax",
+                            expiresAt: null
+                        });
+                    }
+                    matches.sort((left, right) => {
+                        return (
+                            right.pathLength - left.pathLength ||
+                            left.creation - right.creation ||
+                            left.sequence - right.sequence
+                        );
+                    });
+                    return matches;
+                }
+                function readMatchingCookies() {
+                    return readCookieItems(currentTargetUrl());
+                }
+                function toCookieStoreItem(cookie) {
+                    return {
+                        name: cookie.name,
+                        value: cookie.value,
+                        domain: cookie.domain,
+                        path: cookie.path,
+                        expires: cookie.expiresAt,
+                        secure: cookie.secure,
+                        sameSite: String(cookie.sameSite || "Lax").toLowerCase(),
+                        partitioned: false
+                    };
+                }
+                function cookieStoreTargetUrl(urlValue) {
+                    const base = currentTargetUrl();
+                    if (urlValue === undefined || urlValue === null || urlValue === "") {
+                        return base;
+                    }
+                    try {
+                        const resolved = new URL(String(urlValue), base);
+                        if (resolved.origin !== base.origin) {
+                            return null;
+                        }
+                        return resolved;
+                    } catch (error) {
+                        return null;
+                    }
+                }
+                function cookieStoreQuery(options) {
+                    let name = "";
+                    let urlValue;
+                    if (typeof options === "string") {
+                        name = options;
+                    } else if (options && typeof options === "object") {
+                        if (options.name !== undefined && options.name !== null) {
+                            name = String(options.name);
+                        }
+                        urlValue = options.url;
+                    }
+                    return {
+                        name: name,
+                        targetUrl: cookieStoreTargetUrl(urlValue)
+                    };
+                }
+                function cookieStoreCookieString(options, value, hasValue) {
+                    if (typeof options === "string") {
+                        if (!hasValue) {
+                            return "";
+                        }
+                        return (
+                            options +
+                            "=" +
+                            (value === undefined || value === null ? "" : String(value)) +
+                            "; Path=/"
+                        );
+                    }
+                    if (!options || typeof options !== "object" || !options.name) {
+                        return "";
+                    }
+                    let result =
+                        String(options.name) +
+                        "=" +
+                        (options.value === undefined || options.value === null
+                            ? ""
+                            : String(options.value));
+                    if (options.domain) {
+                        result += "; Domain=" + String(options.domain);
+                    }
+                    result += "; Path=" + (options.path ? String(options.path) : "/");
+                    if (options.expires !== undefined && options.expires !== null) {
+                        const expires =
+                            options.expires instanceof Date
+                                ? options.expires
+                                : new Date(Number(options.expires));
+                        if (!Number.isNaN(expires.getTime())) {
+                            result += "; Expires=" + expires.toUTCString();
+                        }
+                    }
+                    if (options.maxAge !== undefined && options.maxAge !== null) {
+                        result += "; Max-Age=" + Math.floor(Number(options.maxAge));
+                    }
+                    if (options.secure) {
+                        result += "; Secure";
+                    }
+                    if (options.sameSite) {
+                        result += "; SameSite=" + String(options.sameSite);
+                    }
+                    return result;
+                }
+                function cookieStoreDeleteString(options) {
+                    let name = "";
+                    if (typeof options === "string") {
+                        name = options;
+                    } else if (options && typeof options === "object" && options.name) {
+                        name = String(options.name);
+                    }
+                    if (!name) {
+                        return "";
+                    }
+                    let result =
+                        name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+                    if (options && typeof options === "object") {
+                        if (options.domain) {
+                            result += "; Domain=" + String(options.domain);
+                        }
+                        result += "; Path=" + (options.path ? String(options.path) : "/");
+                        if (options.secure) {
+                            result += "; Secure";
+                        }
+                        if (options.sameSite) {
+                            result += "; SameSite=" + String(options.sameSite);
+                        }
+                    } else {
+                        result += "; Path=/";
+                    }
+                    return result;
+                }
+                const cookieChangeListeners = [];
+                function cookieChangeItem(cookie) {
+                    return {
+                        name: cookie.name,
+                        value: cookie.value,
+                        domain: cookie.domain,
+                        path: cookie.path,
+                        expires: cookie.expiresAt,
+                        secure: cookie.secure,
+                        sameSite: String(cookie.sameSite || "Lax").toLowerCase(),
+                        partitioned: false
+                    };
+                }
+                function createCookieChangeEvent(changed, deleted) {
+                    let event = null;
+                    try {
+                        if (typeof Event === "function") {
+                            event = new Event("change");
+                        }
+                    } catch (error) {
+                        event = null;
+                    }
+                    if (!event) {
+                        return {
+                            type: "change",
+                            bubbles: false,
+                            cancelable: false,
+                            changed: changed,
+                            deleted: deleted
+                        };
+                    }
+                    try {
+                        Object.defineProperty(event, "changed", {
+                            value: changed,
+                            enumerable: true
+                        });
+                        Object.defineProperty(event, "deleted", {
+                            value: deleted,
+                            enumerable: true
+                        });
+                    } catch (error) {
+                        event.changed = changed;
+                        event.deleted = deleted;
+                    }
+                    return event;
+                }
+                function reportCookieChangeError(error) {
+                    if (typeof reportError === "function") {
+                        reportError(error);
+                    } else if (typeof setTimeout === "function") {
+                        setTimeout(function () {
+                            throw error;
+                        }, 0);
+                    }
+                }
+                function invokeCookieChangeListener(listener, event) {
+                    try {
+                        if (typeof listener === "function") {
+                            listener.call(siteproxyCookieStore, event);
+                        } else if (listener && typeof listener.handleEvent === "function") {
+                            listener.handleEvent(event);
+                        }
+                    } catch (error) {
+                        reportCookieChangeError(error);
+                    }
+                }
+                function dispatchCookieChangeEvent(event) {
+                    if (!event || event.type !== "change") {
+                        return true;
+                    }
+                    const handler = siteproxyCookieStore.onchange;
+                    if (typeof handler === "function") {
+                        invokeCookieChangeListener(handler, event);
+                    }
+                    const listeners = cookieChangeListeners.slice();
+                    for (const entry of listeners) {
+                        if (entry.once) {
+                            removeCookieChangeListener("change", entry.listener);
+                        }
+                        invokeCookieChangeListener(entry.listener, event);
+                    }
+                    return true;
+                }
+                function dispatchCookieChange(changed, deleted) {
+                    if (!changed.length && !deleted.length) {
+                        return;
+                    }
+                    dispatchCookieChangeEvent(createCookieChangeEvent(changed, deleted));
+                }
+                function addCookieChangeListener(type, listener, options) {
+                    if (String(type || "").toLowerCase() !== "change" || !listener) {
+                        return;
+                    }
+                    if (cookieChangeListeners.some(function (entry) {
+                        return entry.listener === listener;
+                    })) {
+                        return;
+                    }
+                    cookieChangeListeners.push({
+                        listener: listener,
+                        once: Boolean(options && typeof options === "object" && options.once)
+                    });
+                }
+                function removeCookieChangeListener(type, listener) {
+                    if (String(type || "").toLowerCase() !== "change") {
+                        return;
+                    }
+                    for (let index = cookieChangeListeners.length - 1; index >= 0; index -= 1) {
+                        if (cookieChangeListeners[index].listener === listener) {
+                            cookieChangeListeners.splice(index, 1);
+                        }
+                    }
+                }
+                function nativeCookieChangeItem(rawCookie, deleted) {
+                    const rawName = String((rawCookie && rawCookie.name) || "");
+                    if (!rawName.startsWith(storedCookiePrefix)) {
+                        return null;
+                    }
+                    const identity = decodeStoredCookieIdentity(rawName);
+                    if (!identity) {
+                        return null;
+                    }
+                    const stored = decodeStoredCookieValue(
+                        rawCookie && rawCookie.value !== undefined ? rawCookie.value : ""
+                    );
+                    const targetUrl = currentTargetUrl();
+                    const hostname = targetUrl.hostname.toLowerCase();
+                    if (stored) {
+                        if (
+                            !hostnameMatchesCookieDomain(
+                                hostname,
+                                identity.domain,
+                                stored.hostOnly
+                            )
+                        ) {
+                            return null;
+                        }
+                        if (!cookiePathMatches(targetUrl.pathname || "/", identity.path)) {
+                            return null;
+                        }
+                        if (stored.secure && targetUrl.protocol !== "https:") {
+                            return null;
+                        }
+                        if (deleted) {
+                            return { name: identity.name };
+                        }
+                        return {
+                            name: identity.name,
+                            value: stored.value,
+                            domain: identity.domain,
+                            path: identity.path,
+                            expires: stored.expiresAt,
+                            secure: stored.secure,
+                            sameSite: String(stored.sameSite || "Lax").toLowerCase(),
+                            partitioned: false
+                        };
+                    }
+                    if (!deleted) {
+                        return null;
+                    }
+                    if (!hostnameMatchesCookieDomain(hostname, identity.domain, false)) {
+                        return null;
+                    }
+                    if (!cookiePathMatches(targetUrl.pathname || "/", identity.path)) {
+                        return null;
+                    }
+                    return { name: identity.name };
+                }
+                function handleNativeCookieChange(event) {
+                    if (!event) {
+                        return;
+                    }
+                    const changed = [];
+                    const deleted = [];
+                    for (const cookie of event.changed || []) {
+                        const item = nativeCookieChangeItem(cookie, false);
+                        if (item) {
+                            changed.push(item);
+                        }
+                    }
+                    for (const cookie of event.deleted || []) {
+                        const item = nativeCookieChangeItem(cookie, true);
+                        if (item) {
+                            deleted.push(item);
+                        }
+                    }
+                    if (changed.length || deleted.length) {
+                        dispatchCookieChangeEvent(createCookieChangeEvent(changed, deleted));
+                    }
+                }
+                function writeStoredCookie(cookieString) {
+                    const parsed = parseCookieForCurrentTarget(cookieString);
+                    if (!parsed) {
+                        return;
+                    }
+                    const storedName = encodeStoredCookieIdentity(
+                        parsed.name,
+                        parsed.domain,
+                        parsed.path
+                    );
+                    const existingCreation = findStoredCreation(
+                        originalCookieGetter.call(document) || "",
+                        storedName
+                    );
+                    const creationTime = existingCreation === null ? Date.now() : existingCreation;
+                    let output =
+                        storedName +
+                        "=" +
+                        encodeStoredCookieValue(parsed, creationTime) +
+                        "; Path=" +
+                        tokenCookiePath;
+                    if (parsed.deletion) {
+                        output += "; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+                    } else if (parsed.maxAge !== null) {
+                        output += "; Max-Age=" + Math.floor(parsed.maxAge);
+                    } else if (parsed.expires) {
+                        output += "; Expires=" + parsed.expires;
+                    }
+                    if (window.location.protocol === "https:") {
+                        output += "; Secure";
+                    }
+                    if (
+                        parsed.sameSite === "None" &&
+                        window.location.protocol === "https:"
+                    ) {
+                        output += "; SameSite=None";
+                    } else {
+                        output += "; SameSite=Lax";
+                    }
+                    originalCookieSetter.call(document, output);
+                    if (!useNativeCookieEvents) {
+                        const changeItem = cookieChangeItem(parsed);
+                        if (parsed.deletion) {
+                            dispatchCookieChange([], [changeItem]);
+                        } else {
+                            dispatchCookieChange([changeItem], []);
+                        }
+                    }
+                }
+                const siteproxyCookieStore = {
+                    onchange: null,
+                    get: function (options) {
+                        const query = cookieStoreQuery(options);
+                        if (!query.targetUrl) {
+                            return Promise.resolve(undefined);
+                        }
+                        const items = readCookieItems(query.targetUrl).filter(function (cookie) {
+                            return !query.name || cookie.name === query.name;
+                        });
+                        return Promise.resolve(
+                            items[0] ? toCookieStoreItem(items[0]) : undefined
+                        );
+                    },
+                    getAll: function (options) {
+                        const query = cookieStoreQuery(options);
+                        if (!query.targetUrl) {
+                            return Promise.resolve([]);
+                        }
+                        const items = readCookieItems(query.targetUrl).filter(function (cookie) {
+                            return !query.name || cookie.name === query.name;
+                        });
+                        return Promise.resolve(items.map(toCookieStoreItem));
+                    },
+                    set: function (options, value) {
+                        try {
+                            const cookieString = cookieStoreCookieString(
+                                options,
+                                value,
+                                arguments.length > 1
+                            );
+                            if (cookieString) {
+                                writeStoredCookie(cookieString);
+                            }
+                        } catch (error) {
+                            // Invalid CookieStore options are ignored like the native API.
+                        }
+                        return Promise.resolve();
+                    },
+                    delete: function (options) {
+                        try {
+                            const cookieString = cookieStoreDeleteString(options);
+                            if (cookieString) {
+                                writeStoredCookie(cookieString);
+                            }
+                        } catch (error) {
+                            // Invalid CookieStore options are ignored like the native API.
+                        }
+                        return Promise.resolve();
+                    },
+                    addEventListener: function (type, listener, options) {
+                        addCookieChangeListener(type, listener, options);
+                    },
+                    removeEventListener: function (type, listener) {
+                        removeCookieChangeListener(type, listener);
+                    },
+                    dispatchEvent: function (event) {
+                        return dispatchCookieChangeEvent(event);
+                    }
+                };
+                if (useNativeCookieEvents) {
+                    nativeCookieStore.addEventListener("change", handleNativeCookieChange);
+                }
+                try {
+                    Object.defineProperty(window, "cookieStore", {
+                        get: function () {
+                            return siteproxyCookieStore;
+                        },
+                        configurable: true,
+                        enumerable: true
+                    });
+                } catch (error) {
+                    if (
+                        typeof window.CookieStore === "function" &&
+                        window.CookieStore.prototype
+                    ) {
+                        window.CookieStore.prototype.get = siteproxyCookieStore.get;
+                        window.CookieStore.prototype.getAll = siteproxyCookieStore.getAll;
+                        window.CookieStore.prototype.set = siteproxyCookieStore.set;
+                        window.CookieStore.prototype.delete = siteproxyCookieStore.delete;
+                    }
+                }
+                Object.defineProperty(document, "cookie", {
+                    get: function () {
+                        return readMatchingCookies()
+                            .map(function (cookie) {
+                                return cookie.name + "=" + cookie.value;
+                            })
+                            .join("; ");
+                    },
+                    set: function (cookie) {
+                        writeStoredCookie(String(cookie));
+                    },
+                    configurable: true,
+                    enumerable: cookieDescriptor.enumerable
+                });
+            })();
+            // COOKIE_JAR_END
+            // STORAGE_ISOLATION_START
+            function installStorageIsolation(targetWindow, targetProtocol, targetHost) {
+                if (
+                    typeof Storage === "undefined" ||
+                    typeof Proxy === "undefined" ||
+                    !targetProtocol ||
+                    !targetHost
+                ) {
+                    return null;
+                }
+                var storagePrototype = Storage.prototype;
+                var lengthDescriptor = Object.getOwnPropertyDescriptor(storagePrototype, "length");
+                var originalGetItem = storagePrototype.getItem;
+                var originalSetItem = storagePrototype.setItem;
+                var originalRemoveItem = storagePrototype.removeItem;
+                var originalClear = storagePrototype.clear;
+                var originalKey = storagePrototype.key;
+                if (
+                    !lengthDescriptor ||
+                    typeof lengthDescriptor.get !== "function" ||
+                    typeof originalGetItem !== "function" ||
+                    typeof originalSetItem !== "function" ||
+                    typeof originalRemoveItem !== "function" ||
+                    typeof originalClear !== "function" ||
+                    typeof originalKey !== "function"
+                ) {
+                    return null;
+                }
+                var nativeLocalStorage;
+                var nativeSessionStorage;
+                try {
+                    nativeLocalStorage = targetWindow.localStorage;
+                    nativeSessionStorage = targetWindow.sessionStorage;
+                } catch (error) {
+                    return null;
+                }
+                if (!nativeLocalStorage || !nativeSessionStorage) {
+                    return null;
+                }
+                var targetIdentity = encodeURIComponent(
+                    String(targetProtocol).toLowerCase() +
+                        "://" +
+                        String(targetHost).toLowerCase()
+                );
+                var keyPrefix = "__siteproxy_storage__:" + targetIdentity + ":";
+                var storageInfo = new WeakMap();
+                var storageBuiltins = new Set();
+                for (
+                    var prototype = storagePrototype;
+                    prototype;
+                    prototype = Object.getPrototypeOf(prototype)
+                ) {
+                    Object.getOwnPropertyNames(prototype).forEach((name) => {
+                        storageBuiltins.add(name);
+                    });
+                }
+                function physicalKey(key) {
+                    return keyPrefix + String(key);
+                }
+                function listedKeys(nativeStorage) {
+                    var keys = [];
+                    var total = lengthDescriptor.get.call(nativeStorage);
+                    for (var index = 0; index < total; index++) {
+                        var storedKey = originalKey.call(nativeStorage, index);
+                        if (typeof storedKey === "string" && storedKey.indexOf(keyPrefix) === 0) {
+                            keys.push(storedKey.substring(keyPrefix.length));
+                        }
+                    }
+                    return keys;
+                }
+                function matchingStorage(value) {
+                    return storageInfo.get(value) || null;
+                }
+                function createStorageProxy(nativeStorage) {
+                    var info = {
+                        native: nativeStorage,
+                        prefix: keyPrefix,
+                        proxy: null
+                    };
+                    storageInfo.set(nativeStorage, info);
+                    var proxy = new Proxy(nativeStorage, {
+                        get: function (target, property, receiver) {
+                            if (typeof property === "symbol") {
+                                return Reflect.get(target, property, receiver);
+                            }
+                            if (property === "length") {
+                                return listedKeys(target).length;
+                            }
+                            if (storageBuiltins.has(property)) {
+                                return Reflect.get(target, property, receiver);
+                            }
+                            var value = originalGetItem.call(target, physicalKey(property));
+                            return value === null ? undefined : value;
+                        },
+                        set: function (target, property, value) {
+                            if (typeof property === "symbol" || storageBuiltins.has(property)) {
+                                return Reflect.set(target, property, value);
+                            }
+                            originalSetItem.call(target, physicalKey(property), String(value));
+                            return true;
+                        },
+                        has: function (target, property) {
+                            if (typeof property === "symbol" || storageBuiltins.has(property)) {
+                                return property in target;
+                            }
+                            return originalGetItem.call(target, physicalKey(property)) !== null;
+                        },
+                        deleteProperty: function (target, property) {
+                            if (typeof property === "symbol" || storageBuiltins.has(property)) {
+                                return Reflect.deleteProperty(target, property);
+                            }
+                            originalRemoveItem.call(target, physicalKey(property));
+                            return true;
+                        },
+                        ownKeys: function (target) {
+                            var keys = listedKeys(target);
+                            Reflect.ownKeys(target).forEach((key) => {
+                                var descriptor = Object.getOwnPropertyDescriptor(target, key);
+                                if (descriptor && !descriptor.configurable && !keys.includes(key)) {
+                                    keys.push(key);
+                                }
+                            });
+                            return keys;
+                        },
+                        getOwnPropertyDescriptor: function (target, property) {
+                            if (typeof property === "string" && !storageBuiltins.has(property)) {
+                                var value = originalGetItem.call(target, physicalKey(property));
+                                if (value !== null) {
+                                    return {
+                                        value: value,
+                                        writable: true,
+                                        enumerable: true,
+                                        configurable: true
+                                    };
+                                }
+                                var targetDescriptor = Object.getOwnPropertyDescriptor(target, property);
+                                if (targetDescriptor && !targetDescriptor.configurable) {
+                                    return targetDescriptor;
+                                }
+                                return undefined;
+                            }
+                            return Object.getOwnPropertyDescriptor(target, property);
+                        },
+                        defineProperty: function (target, property, descriptor) {
+                            if (typeof property !== "string" || storageBuiltins.has(property)) {
+                                return Reflect.defineProperty(target, property, descriptor);
+                            }
+                            if ("get" in descriptor || "set" in descriptor) {
+                                return false;
+                            }
+                            originalSetItem.call(
+                                target,
+                                physicalKey(property),
+                                "value" in descriptor ? String(descriptor.value) : "undefined"
+                            );
+                            return true;
+                        }
+                    });
+                    info.proxy = proxy;
+                    storageInfo.set(proxy, info);
+                    return proxy;
+                }
+                function namespacedGetItem(key) {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return originalGetItem.call(this, key);
+                    }
+                    return originalGetItem.call(info.native, physicalKey(key));
+                }
+                function namespacedSetItem(key, value) {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return originalSetItem.call(this, key, value);
+                    }
+                    return originalSetItem.call(info.native, physicalKey(key), value);
+                }
+                function namespacedRemoveItem(key) {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return originalRemoveItem.call(this, key);
+                    }
+                    return originalRemoveItem.call(info.native, physicalKey(key));
+                }
+                function namespacedClear() {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return originalClear.call(this);
+                    }
+                    var keys = listedKeys(info.native);
+                    for (var index = 0; index < keys.length; index++) {
+                        originalRemoveItem.call(info.native, physicalKey(keys[index]));
+                    }
+                }
+                function namespacedKey(index) {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return originalKey.call(this, index);
+                    }
+                    var numericIndex = Number(index);
+                    if (!Number.isFinite(numericIndex)) {
+                        return null;
+                    }
+                    numericIndex = Math.floor(numericIndex);
+                    var keys = listedKeys(info.native);
+                    if (numericIndex < 0 || numericIndex >= keys.length) {
+                        return null;
+                    }
+                    return keys[numericIndex];
+                }
+                function namespacedLength() {
+                    var info = matchingStorage(this);
+                    if (!info) {
+                        return lengthDescriptor.get.call(this);
+                    }
+                    return listedKeys(info.native).length;
+                }
+                function replaceStorageMethod(name, value) {
+                    var descriptor = Object.getOwnPropertyDescriptor(storagePrototype, name);
+                    if (!descriptor) {
+                        return;
+                    }
+                    Object.defineProperty(storagePrototype, name, {
+                        value: value,
+                        writable: descriptor.writable !== false,
+                        enumerable: descriptor.enumerable,
+                        configurable: true
+                    });
+                }
+                replaceStorageMethod("getItem", namespacedGetItem);
+                replaceStorageMethod("setItem", namespacedSetItem);
+                replaceStorageMethod("removeItem", namespacedRemoveItem);
+                replaceStorageMethod("clear", namespacedClear);
+                replaceStorageMethod("key", namespacedKey);
+                Object.defineProperty(storagePrototype, "length", {
+                    get: namespacedLength,
+                    enumerable: lengthDescriptor.enumerable,
+                    configurable: true
+                });
+                var localStorageProxy = createStorageProxy(nativeLocalStorage);
+                var sessionStorageProxy = createStorageProxy(nativeSessionStorage);
+                function lockWindowStorage(name, proxy) {
+                    try {
+                        Object.defineProperty(targetWindow, name, {
+                            value: proxy,
+                            configurable: false,
+                            enumerable: true,
+                            writable: false
+                        });
+                    } catch (error) {
+                        console.error("[SiteProxy] storage override failed:", error);
+                    }
+                }
+                lockWindowStorage("localStorage", localStorageProxy);
+                lockWindowStorage("sessionStorage", sessionStorageProxy);
+                function handleStorageEvent(event) {
+                    try {
+                        if (!event || typeof event.key !== "string") {
+                            if (event) {
+                                event.stopImmediatePropagation();
+                            }
+                            return;
+                        }
+                        var info = matchingStorage(event.storageArea);
+                        if (!info || info.prefix !== keyPrefix) {
+                            if (info) {
+                                event.stopImmediatePropagation();
+                            }
+                            return;
+                        }
+                        if (event.key.indexOf(keyPrefix) !== 0) {
+                            event.stopImmediatePropagation();
+                            return;
+                        }
+                        Object.defineProperty(event, "key", {
+                            value: event.key.substring(keyPrefix.length),
+                            configurable: true
+                        });
+                        Object.defineProperty(event, "storageArea", {
+                            value: info.proxy,
+                            configurable: true
+                        });
+                    } catch (error) {
+                        try {
+                            event.stopImmediatePropagation();
+                        } catch (ignored) {
+                            // Ignore events that cannot be isolated.
+                        }
+                    }
+                }
+                if (typeof targetWindow.addEventListener === "function") {
+                    targetWindow.addEventListener("storage", handleStorageEvent, true);
+                }
+                return {
+                    read: function (key) {
+                        try {
+                            return originalGetItem.call(nativeLocalStorage, key);
+                        } catch (error) {
+                            return null;
+                        }
+                    },
+                    write: function (key, value) {
+                        try {
+                            originalSetItem.call(nativeLocalStorage, key, value);
+                        } catch (error) {
+                            // Ignore unavailable storage.
+                        }
+                    }
+                };
+            }
+            var siteproxyInternalStorage = installStorageIsolation(
+                window,
+                proxy_real_protocol,
+                proxy_real_host
+            );
+            // STORAGE_ISOLATION_END
             (function () {
                 var originalWindowOpen = window.open;
                 window.open = new Proxy(originalWindowOpen, {
@@ -1253,11 +2466,18 @@
                     subtree: true,
                     attributeFilter: observedAttributes
                 };
-                const rewriteStyleUrl = (value) =>
-                    String(value).replace(
-                        /url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi,
-                        (fullMatch, quote, url) => "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")"
-                    );
+                const rewriteCssText = (value) =>
+                    String(value)
+                        .replace(
+                            /@import\s+(['"])([^'"]+)\1/gi,
+                            (fullMatch, quote, url) =>
+                                "@import " + quote + window.urlMeta.rewrite(url.trim()) + quote
+                        )
+                        .replace(
+                            /url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi,
+                            (fullMatch, quote, url) =>
+                                "url(" + quote + window.urlMeta.rewrite(url.trim()) + quote + ")"
+                        );
                 const srcsetAttributes = ["srcset", "imagesrcset"];
                 const mapSrcset = (srcset, mapper) => {
                     const isBlank = (value) => value.trim() === "";
@@ -1302,7 +2522,7 @@
                     const lowerName = String(name).toLowerCase();
                     if (lowerName === "style") {
                         if (typeof value === "string") {
-                            return rewriteStyleUrl(value);
+                            return rewriteCssText(value);
                         } else {
                             return value;
                         }
@@ -1330,6 +2550,8 @@
                     const elementClasses = [
                         "HTMLElement",
                         "HTMLImageElement",
+                        "HTMLIFrameElement",
+                        "HTMLFrameElement",
                         "HTMLAnchorElement",
                         "HTMLScriptElement",
                         "HTMLLinkElement",
@@ -1535,6 +2757,177 @@
                         }
                     }
                 });
+                var originalSetAttributeNS = Element.prototype.setAttributeNS;
+                Element.prototype.setAttributeNS = new Proxy(originalSetAttributeNS, {
+                    apply(callback, thisArg, args) {
+                        const qualifiedName = String(args[1] == null ? "" : args[1]);
+                        const separatorIndex = qualifiedName.indexOf(":");
+                        const localName = (
+                            separatorIndex === -1
+                                ? qualifiedName
+                                : qualifiedName.slice(separatorIndex + 1)
+                        ).toLowerCase();
+                        let value = args[2];
+                        if (observedAttributes.includes(localName) && value) {
+                            try {
+                                value = rewriteAttributeValue(localName, value);
+                            } catch (error) {
+                                console.error("setAttributeNS rewrite error:", error);
+                            }
+                        }
+                        args[2] = value;
+                        return Reflect.apply(callback, thisArg, args);
+                    }
+                });
+                if (window.CSSStyleDeclaration) {
+                    const cssStylePrototype = window.CSSStyleDeclaration.prototype;
+                    const cssTextDescriptor = Object.getOwnPropertyDescriptor(
+                        cssStylePrototype,
+                        "cssText"
+                    );
+                    if (cssTextDescriptor && cssTextDescriptor.set) {
+                        Object.defineProperty(cssStylePrototype, "cssText", {
+                            set(value) {
+                                return cssTextDescriptor.set.call(this, rewriteCssText(value));
+                            },
+                            get: cssTextDescriptor.get,
+                            configurable: true,
+                            enumerable: cssTextDescriptor.enumerable
+                        });
+                    }
+                    var originalSetProperty = cssStylePrototype.setProperty;
+                    if (typeof originalSetProperty === "function") {
+                        cssStylePrototype.setProperty = new Proxy(originalSetProperty, {
+                            apply(callback, thisArg, args) {
+                                if (typeof args[1] === "string") {
+                                    args[1] = rewriteCssText(args[1]);
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            }
+                        });
+                    }
+                    const cssPropertyName = (property) => {
+                        const kebab = property.replace(/[A-Z]/g, (ch) => "-" + ch.toLowerCase());
+                        return kebab.startsWith("webkit-") ? "-" + kebab : kebab;
+                    };
+                    [
+                        "background",
+                        "backgroundImage",
+                        "borderImage",
+                        "borderImageSource",
+                        "content",
+                        "cursor",
+                        "listStyle",
+                        "listStyleImage",
+                        "mask",
+                        "maskImage",
+                        "shapeOutside",
+                        "webkitMask",
+                        "webkitMaskImage"
+                    ].forEach((property) => {
+                        const descriptor = Object.getOwnPropertyDescriptor(cssStylePrototype, property);
+                        if (!descriptor) {
+                            if (typeof originalSetProperty !== "function") {
+                                return;
+                            }
+                            const cssName = cssPropertyName(property);
+                            Object.defineProperty(cssStylePrototype, property, {
+                                set(value) {
+                                    if (value === null || value === undefined || value === "") {
+                                        this.removeProperty(cssName);
+                                        return;
+                                    }
+                                    return originalSetProperty.call(
+                                        this,
+                                        cssName,
+                                        typeof value === "string" ? rewriteCssText(value) : value
+                                    );
+                                },
+                                get() {
+                                    return this.getPropertyValue(cssName);
+                                },
+                                configurable: true,
+                                enumerable: true
+                            });
+                            return;
+                        }
+                        if (!descriptor.set) {
+                            return;
+                        }
+                        Object.defineProperty(cssStylePrototype, property, {
+                            set(value) {
+                                return descriptor.set.call(
+                                    this,
+                                    typeof value === "string" ? rewriteCssText(value) : value
+                                );
+                            },
+                            get() {
+                                return descriptor.get.call(this);
+                            },
+                            configurable: true,
+                            enumerable: descriptor.enumerable
+                        });
+                    });
+                }
+                if (window.CSSStyleSheet) {
+                    const cssStyleSheetPrototype = window.CSSStyleSheet.prototype;
+                    var originalInsertRule = cssStyleSheetPrototype.insertRule;
+                    if (typeof originalInsertRule === "function") {
+                        cssStyleSheetPrototype.insertRule = new Proxy(originalInsertRule, {
+                            apply(callback, thisArg, args) {
+                                if (typeof args[0] === "string") {
+                                    args[0] = rewriteCssText(args[0]);
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            }
+                        });
+                    }
+                    var originalReplaceSync = cssStyleSheetPrototype.replaceSync;
+                    if (typeof originalReplaceSync === "function") {
+                        cssStyleSheetPrototype.replaceSync = new Proxy(originalReplaceSync, {
+                            apply(callback, thisArg, args) {
+                                if (typeof args[0] === "string") {
+                                    args[0] = rewriteCssText(args[0]);
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            }
+                        });
+                    }
+                    var originalReplace = cssStyleSheetPrototype.replace;
+                    if (typeof originalReplace === "function") {
+                        cssStyleSheetPrototype.replace = new Proxy(originalReplace, {
+                            apply(callback, thisArg, args) {
+                                if (typeof args[0] === "string") {
+                                    args[0] = rewriteCssText(args[0]);
+                                }
+                                return Reflect.apply(callback, thisArg, args);
+                            }
+                        });
+                    }
+                }
+                var textContentDescriptor = Object.getOwnPropertyDescriptor(
+                    Node.prototype,
+                    "textContent"
+                );
+                if (textContentDescriptor && textContentDescriptor.set) {
+                    Object.defineProperty(Node.prototype, "textContent", {
+                        set(value) {
+                            if (
+                                typeof value === "string" &&
+                                this &&
+                                this.nodeType === Node.ELEMENT_NODE &&
+                                this.tagName &&
+                                String(this.tagName).toLowerCase() === "style"
+                            ) {
+                                value = rewriteCssText(value);
+                            }
+                            return textContentDescriptor.set.call(this, value);
+                        },
+                        get: textContentDescriptor.get,
+                        configurable: true,
+                        enumerable: textContentDescriptor.enumerable
+                    });
+                }
                 const stripIntegrityFromTag = (tag) =>
                     tag.replace(
                         /\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
@@ -1550,10 +2943,15 @@
                 if (innerHtmlDescriptor && innerHtmlDescriptor.set) {
                     Object.defineProperty(Element.prototype, "innerHTML", {
                         set: function (value) {
-                            innerHtmlDescriptor.set.call(
-                                this,
-                                stripIntegrityAttributesFromMarkup(value)
-                            );
+                            let markup = stripIntegrityAttributesFromMarkup(value);
+                            if (
+                                typeof markup === "string" &&
+                                this.tagName &&
+                                String(this.tagName).toLowerCase() === "style"
+                            ) {
+                                markup = rewriteCssText(markup);
+                            }
+                            innerHtmlDescriptor.set.call(this, markup);
                             for (let child of this.children) {
                                 traverseAndModifyNode(child);
                             }
@@ -1681,6 +3079,18 @@
                                 }
                             }
                         });
+                        if (
+                            node.tagName &&
+                            String(node.tagName).toLowerCase() === "style" &&
+                            textContentDescriptor &&
+                            textContentDescriptor.set
+                        ) {
+                            const cssText = node.textContent;
+                            const rewrittenCss = rewriteCssText(cssText);
+                            if (rewrittenCss !== cssText) {
+                                textContentDescriptor.set.call(node, rewrittenCss);
+                            }
+                        }
                     }
                     if (
                         node.tagName &&
@@ -1777,172 +3187,30 @@
                 }
             })();
             (function () {
-                window.cookieInterceptionRan = true;
-                let proxyTokenPrefix = config_token_prefix;
-                if (!proxyTokenPrefix.endsWith("/")) {
-                    proxyTokenPrefix += "/";
-                }
-                proxyTokenPrefix += proxy_real_protocol + "/" + proxy_real_host + "/";
-                if (!proxyTokenPrefix.startsWith("/")) {
-                    proxyTokenPrefix = "/" + proxyTokenPrefix;
-                }
-                let proxyHost = config_proxy_url.substring(config_proxy_url.indexOf("//") + 2);
-                if (proxyHost.indexOf(":") !== -1) {
-                    proxyHost = proxyHost.substring(0, proxyHost.indexOf(":"));
-                }
-                const slashIndex = proxyHost.indexOf("/");
-                if (slashIndex !== -1) {
-                    proxyHost = proxyHost.substring(0, slashIndex);
-                }
-                console.log("[SiteProxy] cookiePath:", proxyTokenPrefix, "proxy_host:", proxyHost);
-                let proxyCookies = new Set();
-                function isExpired(timestamp) {
-                    const lastTime = new Date(timestamp);
-                    const now = new Date();
-                    return lastTime < now;
-                }
-                function rewriteCookie(cookie) {
-                    console.log("[SiteProxy] clientCookieModify called with:", cookie);
-                    const nameMatch = cookie.match(/^([^=]+)=/);
-                    const cookieName = nameMatch ? nameMatch[1] : "";
-                    const isProxyCookie = /^(?:proxy_real_|siteproxy_|__siteproxy_)/i.test(cookieName.trim());
-                    if (isProxyCookie) {
-                        return "";
-                    }
-                    if (!isProxyCookie) {
-                        proxyCookies.add(cookieName);
-                    }
-                    const maxAgeMatch = cookie.match(/Max-Age\s*=\s*(-?\d+)/i);
-                    const expiresMatchOriginal = cookie.match(/Expires\s*=\s*([^;]*?)(;|$)/i);
-                    const isDeletion =
-                        (maxAgeMatch && Number(maxAgeMatch[1]) <= 0) ||
-                        (expiresMatchOriginal && isExpired(expiresMatchOriginal[1]));
-                    let rewritten = cookie.replace(/Domain\s*=\s*[^;]*?(;|$)/gi, "Domain=" + proxyHost + ";");
-                    const pathMatch = cookie.match(/Path\s*=\s*([^;]*)(;|$)/i);
-                    let cookiePath = pathMatch ? pathMatch[1].trim() : "/";
-                    if (!cookiePath.startsWith("/")) {
-                        cookiePath = "/" + cookiePath;
-                    }
-                    let newPath;
-                    if (isProxyCookie) {
-                        newPath = "/";
-                    } else if (cookiePath === "/") {
-                        newPath = proxyTokenPrefix;
-                    } else {
-                        const tokenPrefixWithoutSlash = proxyTokenPrefix.endsWith("/")
-                            ? proxyTokenPrefix.slice(0, -1)
-                            : proxyTokenPrefix;
-                        if (
-                            cookiePath.startsWith(tokenPrefixWithoutSlash) &&
-                            (cookiePath.length === tokenPrefixWithoutSlash.length ||
-                                cookiePath[tokenPrefixWithoutSlash.length] === "/")
-                        ) {
-                            newPath = cookiePath;
-                        } else {
-                            newPath = proxyTokenPrefix.slice(0, -1) + cookiePath;
-                        }
-                    }
-                    if (/Path\s*=/i.test(rewritten)) {
-                        rewritten = rewritten.replace(/Path\s*=\s*([^;]*)(;|$)/gi, "Path=" + newPath + ";");
-                    } else {
-                        rewritten += "; Path=" + newPath + ";";
-                    }
-                    if (!/Domain\s*=/i.test(rewritten)) {
-                        rewritten += "; Domain=" + proxyHost + ";";
-                    }
-                    if (!isProxyCookie) {
-                        rewritten = rewritten.replace(/Max-Age\s*=\s*[^;]*?(;|$)/gi, "");
-                        rewritten = rewritten.replace(/Expires\s*=\s*([^;]*?)(;|$)/gi, "");
-                        if (isDeletion) {
-                            rewritten += "; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
-                        } else {
-                            rewritten += "; Max-Age=1800";
-                        }
-                    }
-                    rewritten = rewritten.replace(/; ;|;;/g, ";");
-                    console.log("[SiteProxy] clientCookieModify returning:", rewritten);
-                    return rewritten;
-                }
-                const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
-                if (cookieDescriptor) {
-                    const originalCookieGetter = cookieDescriptor.get;
-                    const originalCookieSetter = cookieDescriptor.set;
-                    function removeRootPathCookies() {
-                        try {
-                            const cookieString = originalCookieGetter.call(document);
-                            if (!cookieString) {
-                                return;
-                            }
-                            const cookies = cookieString.split("; ");
-                            for (let cookie of cookies) {
-                                const equalsIndex = cookie.indexOf("=");
-                                if (equalsIndex === -1) {
-                                    continue;
-                                }
-                                const cookieName = cookie.substring(0, equalsIndex);
-                                if (cookieName === "proxy_real_host" || cookieName === "proxy_real_protocol") {
-                                    continue;
-                                }
-                                if (proxyCookies.has(cookieName)) {
-                                    continue;
-                                }
-                                const expiredCookie =
-                                    cookieName +
-                                    "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=" +
-                                    proxyHost;
-                                originalCookieSetter.call(document, expiredCookie);
-                            }
-                        } catch (error) {
-                            console.error("[SiteProxy] removeRootPathCookies error:", error);
-                        }
-                    }
-                    Object.defineProperty(document, "cookie", {
-                        get: originalCookieGetter,
-                        set: function (cookie) {
-                            const rewritten = rewriteCookie(cookie);
-                            console.log("[SiteProxy] cookie setter modified:", rewritten);
-                            if (!rewritten) {
-                                return;
-                            }
-                            try {
-                                const result = originalCookieSetter.call(this, rewritten);
-                                removeRootPathCookies();
-                                return result;
-                            } catch (error) {
-                                console.error("[SiteProxy] cookie setter error:", error);
-                                throw error;
-                            }
-                        },
-                        configurable: true,
-                        enumerable: cookieDescriptor.enumerable
-                    });
-                }
-            })();
-            (function () {
                 function delay(milliseconds) {
                     return new Promise((resolve) => setTimeout(resolve, milliseconds));
                 }
                 window.delay = delay;
-                function readLocalStorage(key) {
+                function readInternalStorage(key) {
                     try {
-                        return typeof localStorage === "undefined"
-                            ? null
-                            : localStorage.getItem(key);
+                        return siteproxyInternalStorage
+                            ? siteproxyInternalStorage.read(key)
+                            : null;
                     } catch (error) {
                         return null;
                     }
                 }
-                function writeLocalStorage(key, value) {
+                function writeInternalStorage(key, value) {
                     try {
-                        if (typeof localStorage !== "undefined") {
-                            localStorage.setItem(key, value);
+                        if (siteproxyInternalStorage) {
+                            siteproxyInternalStorage.write(key, value);
                         }
                     } catch (error) {
                         // Storage may be unavailable in sandboxed documents.
                     }
                 }
                 function showTopBar() {
-                    var lastShown = readLocalStorage("topBarLastShown");
+                    var lastShown = readInternalStorage("topBarLastShown");
                     var now = new Date().getTime();
                     if (lastShown && now - parseInt(lastShown) < 86400000) {
                         return;
@@ -1972,7 +3240,7 @@
                     closeButton.onclick = function () {
                         topBar.style.display = "none";
                         document.body.style.marginTop = "0";
-                        writeLocalStorage("topBarLastShown", now.toString());
+                        writeInternalStorage("topBarLastShown", now.toString());
                     };
                     topBar.innerHTML =
                         '!!! This is a SiteProxy proxied website, do not enter your personal information. Refer to: <a href="https://github.com/netptop/siteproxy" target="_blank" style="color: #ffffff; text-decoration: underline;">https://github.com/netptop/siteproxy</a> for details !!!';

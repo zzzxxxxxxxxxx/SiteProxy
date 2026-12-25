@@ -11,10 +11,14 @@ import {
     hasValidProxyToken,
     parseProtocolHost,
     parseCookieHeader,
-    stripProxyCookies,
-    rewriteSetCookie,
+    parseSetCookieForUrl,
+    encodeStoredCookieIdentity,
+    buildStoredSetCookie,
+    buildStoredDeletionSetCookie,
+    findStoredCookieCreation,
+    buildCookieHeaderForTarget,
+    STORED_COOKIE_PREFIX,
     stripProxyHeaders,
-    isMalformedCookie,
     unproxyUrlString
 } from "./cookies.mjs";
 import { validateTargetUrl, BlockedTargetError } from "../security/target.mjs";
@@ -24,15 +28,22 @@ import {
     stripHopByHopHeaders
 } from "./headers.mjs";
 import { targetFromProxyReferer } from "./referer.mjs";
+import {
+    buildStaticCacheKey,
+    disableStaticCache,
+    getDefaultCache,
+    isStaticCacheRequest,
+    responseFromStaticCache,
+    storeStaticCacheResponse
+} from "./cache.mjs";
 
 const MAX_FORWARD_COOKIE_BYTES = 12 * 1024;
 const CLOUDFLARE_RUM_PATH = "/cdn-cgi/rum";
 
-// Build the proxy-scoped cookie path used by response Set-Cookie and overflow
-// cleanup, so both paths stay identical.
-function cookiePathForTarget(tokenPrefix, protocol, host) {
+// All target cookies live under one token-scoped browser path so the proxy
+// receives them on any target request and can apply the saved target attributes.
+function commonCookiePath(tokenPrefix) {
     let path = tokenPrefix.endsWith("/") ? tokenPrefix : tokenPrefix + "/";
-    path += protocol + "/" + host + "/";
     return path.startsWith("/") ? path : "/" + path;
 }
 function appendFallbackPath(prefix, pathname) {
@@ -58,34 +69,6 @@ function isCloudflareRumRequest(targetUrl) {
 
 function isInternalCookieName(cookieName) {
     return /^(?:proxy_real_|siteproxy_|__siteproxy_)/i.test(String(cookieName || "").trim());
-}
-function isInternalBrowserCookieName(cookieName) {
-    const name = String(cookieName || "").trim();
-    return (
-        /^proxy_real_/i.test(name) ||
-        (/^siteproxy_/i.test(name) && !/^siteproxy_h_/i.test(name)) ||
-        /^__siteproxy_/i.test(name)
-    );
-}
-function browserCookieNames(cookieHeader) {
-    const names = new Set();
-    for (const part of String(cookieHeader || "").split(";")) {
-        const equalsIndex = part.indexOf("=");
-        if (equalsIndex === -1) {
-            continue;
-        }
-        const name = part.slice(0, equalsIndex).trim();
-        if (
-            !name ||
-            name.length > 256 ||
-            isInternalBrowserCookieName(name) ||
-            !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)
-        ) {
-            continue;
-        }
-        names.add(name);
-    }
-    return [...names];
 }
 
 var proxyRequestMiddleware = async (context, next, options = {}) => {
@@ -193,6 +176,19 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         let optionsHeaders = new Headers(context.req.raw.headers);
         stripProxyHeaders(optionsHeaders);
         stripHopByHopHeaders(optionsHeaders);
+        const optionsCookies = buildCookieHeaderForTarget(
+            optionsHeaders.get("cookie") || "",
+            optionsUrl,
+            {
+                method: "OPTIONS",
+                headers: optionsHeaders
+            }
+        );
+        if (optionsCookies.cookieHeader) {
+            optionsHeaders.set("Cookie", optionsCookies.cookieHeader);
+        } else {
+            optionsHeaders.delete("cookie");
+        }
         optionsHeaders.set("host", targetHost);
         let optionsResponse = await fetchImpl(optionsUrl, {
             method: "OPTIONS",
@@ -203,48 +199,36 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         return;
     }
     req.proxy_real_host = targetHost;
+    // Static GET responses may come from the Workers Cache API. Any cache
+    // failure falls back to the normal upstream request.
+    let staticCache = getDefaultCache();
+    let staticCacheKey = null;
+    if (staticCache && isStaticCacheRequest(context.req.raw)) {
+        staticCacheKey = buildStaticCacheKey(proxyPrefix, targetProtocol, targetHost, targetUrl);
+        try {
+            const cached = await staticCache.match(staticCacheKey);
+            if (cached) {
+                context.res = responseFromStaticCache(cached);
+                return;
+            }
+        } catch (cacheError) {
+            staticCache = null;
+            disableStaticCache(cacheError);
+        }
+    }
     // Build the upstream request headers. Internal cookies and proxy-identifying
     // headers are removed; cookies over the limit are expired client-side.
     let buildForwardHeaders = async (requestHeaders, protocolParam, hostParam) => {
         let activeConfig = configProvider();
         let proxyBase = activeConfig.proxy_url + activeConfig.token_prefix;
         let headerObject = {};
+        let rawCookieHeader = "";
         requestHeaders.forEach((headerValue, headerName) => {
             headerObject[headerName] = headerValue;
+            if (headerName.toLowerCase() === "cookie") {
+                rawCookieHeader = headerValue;
+            }
         });
-        let cookieHeader = "";
-        let cookieName = null;
-        let rawCookieHeader = "";
-        for (let cookieHeaderKey in headerObject) {
-            if (cookieHeaderKey.toLowerCase() === "cookie") {
-                cookieHeader = headerObject[cookieHeaderKey];
-                rawCookieHeader = cookieHeader;
-                cookieName = cookieHeaderKey;
-                break;
-            }
-        }
-        if (cookieHeader) {
-            let strippedCookie = stripProxyCookies(cookieHeader);
-            if (strippedCookie) {
-                headerObject[cookieName] = strippedCookie;
-            } else {
-                delete headerObject[cookieName];
-            }
-            cookieHeader = strippedCookie;
-        }
-        if (cookieHeader) {
-            let cookieLength = new TextEncoder().encode(cookieHeader).byteLength;
-            if (cookieLength > MAX_FORWARD_COOKIE_BYTES) {
-                console.warn(
-                    "Dropping oversized Cookie header for this request",
-                    "bytes=" + cookieLength,
-                    "limit=" + MAX_FORWARD_COOKIE_BYTES
-                );
-                req.cookieResetNames = browserCookieNames(rawCookieHeader);
-                delete headerObject[cookieName];
-                cookieHeader = "";
-            }
-        }
         if (headerObject["siteproxy-newreferer"]) {
             headerObject.referer = headerObject["siteproxy-newreferer"];
             let refererUrl = new URL(headerObject["siteproxy-newreferer"]);
@@ -290,6 +274,33 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
                 }
             } catch {
                 // Leave the browser's value if either origin cannot be parsed.
+            }
+        }
+        if (rawCookieHeader) {
+            let filteredCookies = buildCookieHeaderForTarget(rawCookieHeader, targetUrl, {
+                method: context.req.method,
+                headers: headerObject
+            });
+            let cookieHeader = filteredCookies.cookieHeader;
+            if (cookieHeader) {
+                let cookieLength = new TextEncoder().encode(cookieHeader).byteLength;
+                if (cookieLength > MAX_FORWARD_COOKIE_BYTES) {
+                    console.warn(
+                        "Dropping oversized Cookie header for this request",
+                        "bytes=" + cookieLength,
+                        "limit=" + MAX_FORWARD_COOKIE_BYTES
+                    );
+                    req.cookieResetNames = filteredCookies.matchedStoredNames;
+                    cookieHeader = "";
+                }
+            }
+            for (const key of Object.keys(headerObject)) {
+                if (key.toLowerCase() === "cookie") {
+                    delete headerObject[key];
+                }
+            }
+            if (cookieHeader) {
+                headerObject["cookie"] = cookieHeader;
             }
         }
         return headerObject;
@@ -355,28 +366,45 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
                 setCookieValues.push(responseHeaderValue);
             }
         });
-        let cookiePath = cookiePathForTarget(tokenPrefix, targetProtocol, targetHost);
+        let cookieStoragePath = commonCookiePath(tokenPrefix);
         let isHttpsProxy = requestUrl.protocol === "https:";
+        let requestCookieHeader = context.req.raw.headers.get("cookie") || "";
         setCookieValues.forEach((setCookie) => {
             setCookie.split(/,(?!(?:\s+[0-9]{2}))/).forEach((cookie) => {
-                if (isMalformedCookie(cookie)) {
-                    return;
-                }
                 const cookieName = cookie.match(/^([^=]+)=/);
                 if (cookieName && isInternalCookieName(cookieName[1])) {
                     return;
                 }
-                let rewrittenCookie = rewriteSetCookie(cookie, proxyHost, cookiePath, isHttpsProxy);
+                const parsedCookie = parseSetCookieForUrl(cookie, targetUrl);
+                if (!parsedCookie) {
+                    return;
+                }
+                const storedName = encodeStoredCookieIdentity(
+                    parsedCookie.name,
+                    parsedCookie.domain,
+                    parsedCookie.path
+                );
+                const existingCreation = findStoredCookieCreation(requestCookieHeader, storedName);
+                let rewrittenCookie = buildStoredSetCookie(parsedCookie, {
+                    proxyHost,
+                    commonPath: cookieStoragePath,
+                    isHttpsProxy,
+                    creationTime: existingCreation === null ? Date.now() : existingCreation
+                });
                 resultHeaders.append("Set-Cookie", rewrittenCookie);
             });
         });
         for (const resetName of req.cookieResetNames || []) {
-            const deletion =
-                resetName +
-                "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=" +
-                cookiePath;
-            resultHeaders.append("Set-Cookie", deletion + "; Domain=" + proxyHost);
-            resultHeaders.append("Set-Cookie", deletion);
+            if (String(resetName).startsWith(STORED_COOKIE_PREFIX)) {
+                resultHeaders.append(
+                    "Set-Cookie",
+                    buildStoredDeletionSetCookie(resetName, {
+                        proxyHost,
+                        commonPath: cookieStoragePath,
+                        isHttpsProxy
+                    })
+                );
+            }
         }
         return resultHeaders;
     };
@@ -444,12 +472,16 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
     // The service worker opts into the body-header envelope only when present.
     let oversizedHeaders = context.req.raw.headers.get("siteproxy-sw") === "1" ? {} : null;
     let newResHeaders = await processResponseHeaders(proxyResponse.headers, oversizedHeaders);
-    context.res = await responseBuilder({
+    let finalResponse = await responseBuilder({
         proxyResponse: proxyResponse,
         newResHeaders: newResHeaders,
         req: req,
         oversizedHeaders
     });
+    context.res = finalResponse;
+    if (staticCache && staticCacheKey) {
+        await storeStaticCacheResponse(context, staticCache, staticCacheKey, finalResponse);
+    }
 };
 
 export { proxyRequestMiddleware };

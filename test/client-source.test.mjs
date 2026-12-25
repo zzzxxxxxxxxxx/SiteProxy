@@ -147,10 +147,13 @@ test("window constructors keep their prototypes while methods remain bound", () 
     );
 });
 
-test("top bar storage access tolerates sandboxed documents", () => {
-    assert.match(clientSource, /function readLocalStorage\(key\)/);
-    assert.match(clientSource, /typeof localStorage === "undefined"/);
+test("top bar storage access uses the isolated internal helper", () => {
+    assert.match(clientSource, /function readInternalStorage\(key\)/);
+    assert.match(clientSource, /function writeInternalStorage\(key, value\)/);
+    assert.match(clientSource, /siteproxyInternalStorage\.read\(key\)/);
+    assert.match(clientSource, /siteproxyInternalStorage\.write\(key, value\)/);
     assert.doesNotMatch(clientSource, /var lastShown = localStorage \?/);
+    assert.doesNotMatch(clientSource, /function readLocalStorage\(key\)/);
 });
 
 test("URL attributes read back as target URLs rather than proxy URLs", () => {
@@ -248,4 +251,18 @@ test("the injected client contains no site-specific behavior patches", () => {
     assert.doesNotMatch(clientSource, /cloudflareinsights|data-cf-beacon/);
     assert.doesNotMatch(clientSource, /netptop\.com\/youtube|ytRedirected/);
     assert.doesNotMatch(clientSource, /pathname\.includes\("github\.com"\)|b_content/);
+});
+
+test("dynamic DOM hooks rewrite frames, namespaced URLs, and injected CSS", () => {
+    assert.match(clientSource, /"HTMLImageElement",\s*"HTMLIFrameElement",\s*"HTMLFrameElement",/);
+    assert.match(clientSource, /Element\.prototype\.setAttributeNS = new Proxy\(originalSetAttributeNS/);
+    assert.match(clientSource, /const rewriteCssText = \(value\) =>[\s\S]*?@import/);
+    assert.match(clientSource, /cssStylePrototype\.setProperty = new Proxy\(originalSetProperty/);
+    assert.match(clientSource, /const cssPropertyName = \(property\) =>/);
+    assert.match(clientSource, /Object\.getOwnPropertyDescriptor\(cssStylePrototype, property\)[\s\S]*?originalSetProperty\.call\(/);
+    assert.match(clientSource, /cssStyleSheetPrototype\.insertRule = new Proxy\(originalInsertRule/);
+    assert.match(clientSource, /cssStyleSheetPrototype\.replaceSync = new Proxy\(originalReplaceSync/);
+    assert.match(clientSource, /cssStyleSheetPrototype\.replace = new Proxy\(originalReplace/);
+    assert.match(clientSource, /Object\.defineProperty\(Node\.prototype, "textContent"/);
+    assert.match(clientSource, /String\(this\.tagName\)\.toLowerCase\(\) === "style"[\s\S]*?rewriteCssText\(markup\)/);
 });

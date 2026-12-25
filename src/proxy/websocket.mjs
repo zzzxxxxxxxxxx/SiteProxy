@@ -8,7 +8,7 @@
  */
 
 import { getConfig } from "../config.mjs";
-import { stripProxyCookies, stripProxyHeaders } from "./cookies.mjs";
+import { buildCookieHeaderForTarget, stripProxyHeaders } from "./cookies.mjs";
 import { validateTargetUrl, BlockedTargetError } from "../security/target.mjs";
 
 const WS_ORIGIN_PARAM = "siteproxy_ws_origin";
@@ -86,7 +86,15 @@ export function upstreamWebSocketHeaders(requestHeaders, target) {
     const headers = new Headers(requestHeaders);
     stripProxyHeaders(headers);
     headers.set("Origin", target.pageOrigin || target.targetUrl.origin);
-    const cookie = stripProxyCookies(headers.get("cookie") || "");
+    const cookie = buildCookieHeaderForTarget(
+        headers.get("cookie") || "",
+        target.targetUrl,
+        {
+            method: "GET",
+            headers,
+            pageUrl: target.pageOrigin
+        }
+    ).cookieHeader;
     if (cookie) {
         headers.set("Cookie", cookie);
     } else {
