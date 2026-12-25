@@ -75,8 +75,24 @@ function stripProxyCookies(cookieHeader) {
 function isExpiredDate(date) {
     return new Date(date) < new Date();
 }
+// Browsers reject Secure cookies on an HTTP proxy and require Secure for
+// SameSite=None and Partitioned. Normalize those attributes for the proxy
+// origin instead of forwarding the target origin's requirements unchanged.
+function normalizeCookieSecurityAttributes(setCookie, isHttpsProxy) {
+    if (isHttpsProxy) {
+        const hasSecure = /;\s*Secure\s*(?:;|$)/i.test(setCookie);
+        const needsSecure =
+            /;\s*SameSite\s*=\s*None\s*(?:;|$)/i.test(setCookie) ||
+            /;\s*Partitioned\s*(?:;|$)/i.test(setCookie);
+        return needsSecure && !hasSecure ? setCookie + "; Secure" : setCookie;
+    }
+    return setCookie
+        .replace(/;\s*Secure\s*(?=;|$)/gi, "")
+        .replace(/;\s*SameSite\s*=\s*None\s*(?=;|$)/gi, "")
+        .replace(/;\s*Partitioned\s*(?=;|$)/gi, "");
+}
 // Scope an upstream Set-Cookie to the proxy domain and target path.
-function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
+function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/", isHttpsProxy = false) {
     let nameMatch = setCookie.match(/^([^=]+)=/);
     let cookieName = nameMatch ? nameMatch[1] : "";
     if (cookieName.startsWith("__Host-")) {
@@ -127,6 +143,7 @@ function rewriteSetCookie(setCookie, domain, proxyTokenPrefix = "/") {
     } else {
         rewritten += "; Max-Age=1800";
     }
+    rewritten = normalizeCookieSecurityAttributes(rewritten, isHttpsProxy);
     rewritten = rewritten.replace(/; ;|;;/g, ";");
     return rewritten;
 }

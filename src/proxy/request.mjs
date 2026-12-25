@@ -18,7 +18,11 @@ import {
     unproxyUrlString
 } from "./cookies.mjs";
 import { validateTargetUrl, BlockedTargetError } from "../security/target.mjs";
-import { UNSAFE_RESPONSE_HEADERS } from "./headers.mjs";
+import {
+    UNSAFE_RESPONSE_HEADERS,
+    connectionHopByHopHeaderNames,
+    stripHopByHopHeaders
+} from "./headers.mjs";
 import { targetFromProxyReferer } from "./referer.mjs";
 
 const MAX_FORWARD_COOKIE_BYTES = 12 * 1024;
@@ -188,6 +192,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         let optionsUrl = targetOrigin + rewritePath(requestUrl.pathname) + requestUrl.search;
         let optionsHeaders = new Headers(context.req.raw.headers);
         stripProxyHeaders(optionsHeaders);
+        stripHopByHopHeaders(optionsHeaders);
         optionsHeaders.set("host", targetHost);
         let optionsResponse = await fetchImpl(optionsUrl, {
             method: "OPTIONS",
@@ -295,6 +300,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         let setCookieValues = [];
         let maxHeaderLength = 16 * 1024;
         let unsafeResponseHeaders = new Set(UNSAFE_RESPONSE_HEADERS);
+        let hopByHopHeaderNames = connectionHopByHopHeaderNames(responseHeaders);
         let reportOnlyHeaders = new Set([
             "report-to",
             "nel",
@@ -311,6 +317,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
                 if (
                     unsafeResponseHeaders.has(lowerName) ||
                     reportOnlyHeaders.has(lowerName) ||
+                    hopByHopHeaderNames.has(lowerName) ||
                     (lowerName === "content-length" && hasTransferEncoding)
                 ) {
                     return;
@@ -349,6 +356,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
             }
         });
         let cookiePath = cookiePathForTarget(tokenPrefix, targetProtocol, targetHost);
+        let isHttpsProxy = requestUrl.protocol === "https:";
         setCookieValues.forEach((setCookie) => {
             setCookie.split(/,(?!(?:\s+[0-9]{2}))/).forEach((cookie) => {
                 if (isMalformedCookie(cookie)) {
@@ -358,7 +366,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
                 if (cookieName && isInternalCookieName(cookieName[1])) {
                     return;
                 }
-                let rewrittenCookie = rewriteSetCookie(cookie, proxyHost, cookiePath);
+                let rewrittenCookie = rewriteSetCookie(cookie, proxyHost, cookiePath, isHttpsProxy);
                 resultHeaders.append("Set-Cookie", rewrittenCookie);
             });
         });
@@ -396,6 +404,7 @@ var proxyRequestMiddleware = async (context, next, options = {}) => {
         body = undefined;
     }
     stripProxyHeaders(forwardHeaders);
+    stripHopByHopHeaders(forwardHeaders);
     forwardHeaders.set("host", targetHost);
     forwardHeaders.set("Accept-Encoding", "gzip");
     let proxyResponse;

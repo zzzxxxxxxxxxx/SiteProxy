@@ -644,6 +644,173 @@ function rewriteCssUrls(
     }
     return output + source.slice(copyIndex);
 }
+
+function isUrlLikeImportSpecifier(value) {
+    return /^(?:\.{1,2}\/|\/|[a-z][a-z0-9+.-]*:)/i.test(value);
+}
+
+function serializeInlineJson(value) {
+    return JSON.stringify(value)
+        .replace(/</g, "\\u003c")
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
+}
+
+function rewriteUrlWithResolver(resolveProxyUrl, value) {
+    if (typeof value !== "string" || !value) {
+        return value;
+    }
+    try {
+        const rewritten = resolveProxyUrl(value);
+        return typeof rewritten === "string" ? rewritten : value;
+    } catch {
+        return value;
+    }
+}
+
+// Import maps resolve specifiers to URLs that the browser requests directly.
+// Rewrite those values (and URL-like keys and scopes) so modules stay inside
+// the proxy. Content integrity hashes no longer match after rewriting.
+function rewriteImportMap(importMap, resolveProxyUrl) {
+    if (!importMap || typeof importMap !== "object" || Array.isArray(importMap)) {
+        return null;
+    }
+    let changed = false;
+    const rewriteSpecifierMap = (specifierMap) => {
+        if (!specifierMap || typeof specifierMap !== "object" || Array.isArray(specifierMap)) {
+            return specifierMap;
+        }
+        const rewrittenMap = Object.create(null);
+        for (const [specifier, target] of Object.entries(specifierMap)) {
+            let nextSpecifier = specifier;
+            let nextTarget = target;
+            if (isUrlLikeImportSpecifier(specifier)) {
+                const rewrittenSpecifier = rewriteUrlWithResolver(resolveProxyUrl, specifier);
+                if (rewrittenSpecifier !== specifier) {
+                    nextSpecifier = rewrittenSpecifier;
+                    changed = true;
+                }
+            }
+            if (typeof target === "string") {
+                const rewrittenTarget = rewriteUrlWithResolver(resolveProxyUrl, target);
+                if (rewrittenTarget !== target) {
+                    nextTarget = rewrittenTarget;
+                    changed = true;
+                }
+            }
+            rewrittenMap[nextSpecifier] = nextTarget;
+        }
+        return rewrittenMap;
+    };
+    if (importMap.imports !== undefined) {
+        importMap.imports = rewriteSpecifierMap(importMap.imports);
+    }
+    if (
+        importMap.scopes !== undefined &&
+        importMap.scopes &&
+        typeof importMap.scopes === "object" &&
+        !Array.isArray(importMap.scopes)
+    ) {
+        const rewrittenScopes = Object.create(null);
+        for (const [scope, specifierMap] of Object.entries(importMap.scopes)) {
+            let nextScope = scope;
+            const rewrittenScope = rewriteUrlWithResolver(resolveProxyUrl, scope);
+            if (rewrittenScope !== scope) {
+                nextScope = rewrittenScope;
+                changed = true;
+            }
+            rewrittenScopes[nextScope] = rewriteSpecifierMap(specifierMap);
+        }
+        importMap.scopes = rewrittenScopes;
+    }
+    if (Object.prototype.hasOwnProperty.call(importMap, "integrity")) {
+        delete importMap.integrity;
+        changed = true;
+    }
+    return changed ? importMap : null;
+}
+
+const SPECULATION_RULE_KEYS = [
+    "prefetch",
+    "prerender",
+    "prefetch_with_subresources",
+    "prerender_until_script"
+];
+
+// Speculation rules list URLs the browser may prefetch or prerender. Keep
+// those requests in the proxy prefix as well.
+function rewriteSpeculationRules(speculationRules, resolveProxyUrl) {
+    if (
+        !speculationRules ||
+        typeof speculationRules !== "object" ||
+        Array.isArray(speculationRules)
+    ) {
+        return null;
+    }
+    let changed = false;
+    for (const key of SPECULATION_RULE_KEYS) {
+        const rules = speculationRules[key];
+        if (!Array.isArray(rules)) {
+            continue;
+        }
+        for (const rule of rules) {
+            if (!rule || typeof rule !== "object" || !Array.isArray(rule.urls)) {
+                continue;
+            }
+            rule.urls = rule.urls.map((url) => {
+                if (typeof url !== "string") {
+                    return url;
+                }
+                const rewritten = rewriteUrlWithResolver(resolveProxyUrl, url);
+                if (rewritten !== url) {
+                    changed = true;
+                }
+                return rewritten;
+            });
+        }
+    }
+    return changed ? speculationRules : null;
+}
+
+function rewriteStructuredScripts(html, resolveProxyUrl) {
+    if (!/<script\b/i.test(html)) {
+        return html;
+    }
+    return html.replace(
+        /(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,
+        (match, openTag, body, closeTag) => {
+            if (/(?:^|\s)src\s*=/i.test(openTag)) {
+                return match;
+            }
+            const typeMatch = openTag.match(
+                /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+            );
+            if (!typeMatch) {
+                return match;
+            }
+            const type = (typeMatch[1] || typeMatch[2] || typeMatch[3] || "")
+                .trim()
+                .toLowerCase();
+            if (type !== "importmap" && type !== "speculationrules") {
+                return match;
+            }
+            let parsed;
+            try {
+                parsed = JSON.parse(body);
+            } catch {
+                return match;
+            }
+            const rewritten =
+                type === "importmap"
+                    ? rewriteImportMap(parsed, resolveProxyUrl)
+                    : rewriteSpeculationRules(parsed, resolveProxyUrl);
+            if (!rewritten) {
+                return match;
+            }
+            return openTag + serializeInlineJson(rewritten) + closeTag;
+        }
+    );
+}
 // Rewrite URLs and identifiers in an HTML/JS/CSS body. The body is treated as
 // untrusted text; regexes are intentionally conservative.
 function rewriteInlineScript({
@@ -961,6 +1128,7 @@ function rewriteInlineScript({
             return url;
         };
         if (result.includes("<script") || result.includes("<SCRIPT")) {
+            result = rewriteStructuredScripts(result, resolveProxyUrl);
             let scriptPattern = /(<script[^>]*>)([\s\S]*?)(<\/script>)/gi;
             let output = "";
             let lastIndex = 0;

@@ -320,3 +320,42 @@ test("uppercase JSON scripts and data URL schemes keep protected content unchang
         /https:\/\/proxy\.example\/default\/http\/www\.w3\.org/
     );
 });
+
+test("import maps rewrite URL values, URL-like keys and scopes, and drop integrity", () => {
+    const importMap = {
+        imports: {
+            demo: "https://cdn.example/demo.js",
+            "./local": "/lib.js",
+            bare: "https://cdn.example/bare.js"
+        },
+        scopes: {
+            "https://app.example/": {
+                "scope-pkg": "https://cdn.example/scope.js"
+            }
+        },
+        integrity: {
+            "https://cdn.example/demo.js": "sha384-example"
+        }
+    };
+    const output = rewriteInlineScript({
+        ...rewriteOptions,
+        body: '<script type="importmap">' + JSON.stringify(importMap) + "</script>"
+    });
+    assert.match(
+        output,
+        /"demo":"https:\/\/proxy\.example\/default\/https\/cdn\.example\/demo\.js"/
+    );
+    assert.match(
+        output,
+        /"https:\/\/proxy\.example\/default\/https\/github\.com\/local":"https:\/\/proxy\.example\/default\/https\/github\.com\/lib\.js"/
+    );
+    assert.match(
+        output,
+        /"bare":"https:\/\/proxy\.example\/default\/https\/cdn\.example\/bare\.js"/
+    );
+    assert.match(
+        output,
+        /"https:\/\/proxy\.example\/default\/https\/app\.example\/":\{"scope-pkg":"https:\/\/proxy\.example\/default\/https\/cdn\.example\/scope\.js"\}/
+    );
+    assert.doesNotMatch(output, /integrity/);
+});

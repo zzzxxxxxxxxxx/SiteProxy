@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     applyOwnPageHeaders,
+    connectionHopByHopHeaderNames,
     isSiteProxyOwnPath,
-    sanitizeResponseHeaders
+    sanitizeResponseHeaders,
+    stripHopByHopHeaders
 } from "../src/proxy/headers.mjs";
 
 test("target-issued origin policy and transport headers are removed", () => {
@@ -12,6 +14,19 @@ test("target-issued origin policy and transport headers are removed", () => {
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
         "Clear-Site-Data": '"cookies"',
         "Link": "<https://cdn.example/app.js>; rel=preload",
+        "Accept-CH": "Sec-CH-UA",
+        "Critical-CH": "Sec-CH-UA",
+        "Origin-Agent-Cluster": "?1",
+        "Set-Login": "logged-in",
+        "Service-Worker-Allowed": "/",
+        "Speculation-Rules": '"/speculationrules.json"',
+        "WWW-Authenticate": 'Basic realm="proxy"',
+        "Authentication-Info": "nextnonce=\"abc\"",
+        "Permissions-Policy": "camera=()",
+        "Timing-Allow-Origin": "*",
+        "Content-Location": "https://example.com/other",
+        "Referrer-Policy": "no-referrer",
+        "Cross-Origin-Resource-Policy": "same-origin",
         "Content-Type": "text/html"
     });
     sanitizeResponseHeaders(headers);
@@ -19,7 +34,42 @@ test("target-issued origin policy and transport headers are removed", () => {
     assert.equal(headers.has("strict-transport-security"), false);
     assert.equal(headers.has("clear-site-data"), false);
     assert.equal(headers.has("link"), false);
+    for (const name of [
+        "accept-ch",
+        "critical-ch",
+        "origin-agent-cluster",
+        "set-login",
+        "service-worker-allowed",
+        "speculation-rules",
+        "www-authenticate",
+        "authentication-info",
+        "permissions-policy",
+        "timing-allow-origin",
+        "content-location",
+        "referrer-policy",
+        "cross-origin-resource-policy"
+    ]) {
+        assert.equal(headers.has(name), false, name);
+    }
     assert.equal(headers.get("content-type"), "text/html");
+});
+
+test("Connection tokens remove hop-by-hop headers without dropping protected fields", () => {
+    const headers = new Headers({
+        Connection: "keep-alive, X-Custom, Content-Length",
+        "Keep-Alive": "timeout=5",
+        "X-Custom": "remove-me",
+        "Content-Length": "5",
+        "X-Keep": "keep-me"
+    });
+    assert.equal(connectionHopByHopHeaderNames(headers).has("x-custom"), true);
+    assert.equal(connectionHopByHopHeaderNames(headers).has("content-length"), false);
+    stripHopByHopHeaders(headers);
+    assert.equal(headers.has("connection"), false);
+    assert.equal(headers.has("keep-alive"), false);
+    assert.equal(headers.has("x-custom"), false);
+    assert.equal(headers.get("content-length"), "5");
+    assert.equal(headers.get("x-keep"), "keep-me");
 });
 
 test("own paths receive proxy security headers", () => {

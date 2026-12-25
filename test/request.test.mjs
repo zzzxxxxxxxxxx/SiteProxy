@@ -338,3 +338,63 @@ test("cross-origin subresources preserve the page Origin", async () => {
         "https://www.twitch.tv/example-channel"
     );
 });
+
+test("hop-by-hop headers named by Connection are removed in both directions", async () => {
+    const request = new Request(
+        "https://proxy.example/default/https/example.com/",
+        {
+            headers: {
+                Connection: "x-hop, accept",
+                "X-Hop": "1",
+                "X-Keep": "1",
+                Accept: "text/plain"
+            }
+        }
+    );
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let forwardedHeaders;
+    let responseHeaders;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async (_url, init) => {
+                forwardedHeaders = init.headers;
+                return new Response("ok", {
+                    headers: {
+                        Connection: "x-upstream, content-type, content-length",
+                        "X-Upstream": "1",
+                        "Content-Type": "text/plain",
+                        "Content-Length": "2"
+                    }
+                });
+            },
+            responseModification: async ({ newResHeaders }) => {
+                responseHeaders = newResHeaders;
+                return new Response("ok", { headers: newResHeaders });
+            }
+        }
+    );
+    assert.equal(forwardedHeaders.has("connection"), false);
+    assert.equal(forwardedHeaders.has("x-hop"), false);
+    assert.equal(forwardedHeaders.get("accept"), "text/plain");
+    assert.equal(forwardedHeaders.get("x-keep"), "1");
+    assert.equal(responseHeaders.has("connection"), false);
+    assert.equal(responseHeaders.has("x-upstream"), false);
+    assert.equal(responseHeaders.get("content-type"), "text/plain");
+    assert.equal(responseHeaders.get("content-length"), "2");
+});

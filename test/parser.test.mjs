@@ -250,3 +250,33 @@ test("__Host- cookies are path-scoped on the proxy and restored upstream", () =>
     assert.match(rewritten, /Path=\/default\/https\/accounts\.google\.com\//);
     assert.equal(stripProxyCookies(rewritten.split(";")[0] + "; session=abc"), "__Host-GAPS=value; session=abc");
 });
+
+test("cookie security attributes match the proxy scheme", () => {
+    const onHttp = rewriteSetCookie(
+        "session=abc; Path=/; Secure; SameSite=None; Partitioned",
+        "proxy.example",
+        "/default/https/example.com/",
+        false
+    );
+    assert.doesNotMatch(onHttp, /;\s*Secure\b/i);
+    assert.doesNotMatch(onHttp, /SameSite\s*=\s*None/i);
+    assert.doesNotMatch(onHttp, /\bPartitioned\b/i);
+
+    const onHttps = rewriteSetCookie(
+        "session=abc; Path=/; SameSite=None",
+        "proxy.example",
+        "/default/https/example.com/",
+        true
+    );
+    assert.match(onHttps, /SameSite=None/);
+    assert.match(onHttps, /;\s*Secure\b/i);
+
+    const partitioned = rewriteSetCookie(
+        "session=abc; Path=/; Partitioned",
+        "proxy.example",
+        "/default/https/example.com/",
+        true
+    );
+    assert.match(partitioned, /\bPartitioned\b/i);
+    assert.match(partitioned, /;\s*Secure\b/i);
+});

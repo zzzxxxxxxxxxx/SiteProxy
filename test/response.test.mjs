@@ -499,7 +499,7 @@ test("Next.js flight data keeps XML namespace constants unchanged", async () => 
     assert.doesNotMatch(body, /proxy\.example\/default\/http\/www\.w3\.org/);
 });
 
-test("non-executable inline script types keep their contents unchanged", async () => {
+test("other non-executable inline script types keep their contents unchanged", async () => {
     const upstream = new Response(
         [
             "<html><head>",
@@ -534,6 +534,106 @@ test("non-executable inline script types keep their contents unchanged", async (
         /const moduleUrl = "https:\/\/proxy\.example\/default\/https\/example\.com\/module";/
     );
     assert.match(body, /href="https:\/\/example\.com\/template"/);
-    assert.match(body, /"demo":"https:\/\/example\.com\/import"/);
+    assert.match(
+        body,
+        /"demo":"https:\/\/proxy\.example\/default\/https\/example\.com\/import"/
+    );
     assert.match(body, /"url":"https:\/\/example\.com\/json"/);
+});
+
+test("Refresh headers and meta refresh targets stay inside the proxy", async () => {
+    const upstream = new Response(
+        '<html><head><meta http-equiv="refresh" content="5; url=/next?x=1"></head><body></body></html>',
+        {
+            status: 200,
+            headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                Refresh: "0; url=https://example.org/other"
+            }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/page"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    assert.equal(
+        response.headers.get("refresh"),
+        "0; url=https://proxy.example/default/https/example.org/other"
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /<meta http-equiv="refresh" content="5; url=https:\/\/proxy\.example\/default\/https\/example\.com\/next\?x=1">/
+    );
+});
+
+test("delay-only Refresh headers remain and non-http Refresh targets are removed", async () => {
+    for (const [refresh, expected] of [
+        ["5", "5"],
+        ["0; url=javascript:alert(1)", null]
+    ]) {
+        const upstream = new Response("ok", {
+            status: 200,
+            headers: { Refresh: refresh }
+        });
+        const response = await buildProxyResponse(
+            {
+                proxyResponse: upstream,
+                newResHeaders: new Headers(upstream.headers),
+                req: proxyRequest("https://example.com/page"),
+                oversizedHeaders: null
+            },
+            config
+        );
+        assert.equal(response.headers.get("refresh"), expected);
+    }
+});
+
+test("speculation rules keep prefetch and prerender URLs inside the proxy", async () => {
+    const rules = {
+        prefetch: [
+            {
+                source: "list",
+                urls: ["https://cdn.example/a.js", "/local"]
+            }
+        ],
+        prerender: [
+            {
+                source: "list",
+                urls: ["https://example.com/next"]
+            }
+        ]
+    };
+    const upstream = new Response(
+        '<html><head><script type="speculationrules">' +
+            JSON.stringify(rules) +
+            "</script></head><body></body></html>",
+        {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" }
+        }
+    );
+    const response = await buildProxyResponse(
+        {
+            proxyResponse: upstream,
+            newResHeaders: new Headers(upstream.headers),
+            req: proxyRequest("https://example.com/"),
+            oversizedHeaders: null
+        },
+        config
+    );
+    const body = await response.text();
+    assert.match(
+        body,
+        /"urls":\["https:\/\/proxy\.example\/default\/https\/cdn\.example\/a\.js","https:\/\/proxy\.example\/default\/https\/example\.com\/local"\]/
+    );
+    assert.match(
+        body,
+        /"urls":\["https:\/\/proxy\.example\/default\/https\/example\.com\/next"\]/
+    );
 });

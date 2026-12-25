@@ -192,6 +192,164 @@ function rewriteLocation({
     }
     return rewrittenLocation;
 }
+
+function parseRefreshValue(value) {
+    const text = String(value || "");
+    const delayMatch = text.match(/^\s*(?:\d+(?:\.\d*)?|\.\d+)\s*/);
+    if (!delayMatch) {
+        return null;
+    }
+    const delay = delayMatch[0].trim();
+    let rest = text.slice(delayMatch[0].length).trimStart();
+    if (!rest) {
+        return { delay, url: "", quote: "" };
+    }
+    if (rest[0] !== ";" && rest[0] !== ",") {
+        return null;
+    }
+    rest = rest.slice(1).trimStart();
+    rest = rest.replace(/^url\s*=\s*/i, "");
+    if (!rest) {
+        return { delay, url: "", quote: "" };
+    }
+    let quote = "";
+    let target = rest.trim();
+    if (target[0] === '"' || target[0] === "'") {
+        quote = target[0];
+        const closingIndex = target.lastIndexOf(quote);
+        if (closingIndex <= 0 || target.slice(closingIndex + 1).trim()) {
+            return null;
+        }
+        target = target.slice(1, closingIndex).trim();
+    }
+    return { delay, url: target, quote };
+}
+
+function rewriteRefreshTarget(target, baseUrl, proxyUrlPrefix) {
+    const rawTarget = String(target || "").trim();
+    if (!rawTarget) {
+        return null;
+    }
+    if (rawTarget.startsWith(proxyUrlPrefix)) {
+        return rawTarget;
+    }
+    let resolved;
+    try {
+        resolved = new URL(rawTarget, baseUrl || undefined);
+    } catch {
+        return null;
+    }
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+        return null;
+    }
+    return (
+        proxyUrlPrefix +
+        resolved.protocol.slice(0, -1) +
+        "/" +
+        resolved.host +
+        resolved.pathname +
+        resolved.search +
+        resolved.hash
+    );
+}
+
+function rewriteRefreshContent(value, baseUrl, proxyUrlPrefix) {
+    const parsed = parseRefreshValue(value);
+    if (!parsed) {
+        return null;
+    }
+    if (!parsed.url) {
+        return String(value);
+    }
+    const rewrittenTarget = rewriteRefreshTarget(parsed.url, baseUrl, proxyUrlPrefix);
+    if (!rewrittenTarget) {
+        return null;
+    }
+    return (
+        parsed.delay +
+        "; url=" +
+        parsed.quote +
+        rewrittenTarget +
+        parsed.quote
+    );
+}
+
+function rewriteMetaRefreshTag(tag, baseUrl, proxyUrlPrefix) {
+    const httpEquivMatch = tag.match(
+        /(?:^|\s)http-equiv\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+    );
+    if (!httpEquivMatch) {
+        return tag;
+    }
+    const httpEquiv = (httpEquivMatch[1] || httpEquivMatch[2] || httpEquivMatch[3] || "")
+        .trim()
+        .toLowerCase();
+    if (httpEquiv !== "refresh") {
+        return tag;
+    }
+    const contentMatch = tag.match(
+        /(^|\s)content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+    );
+    if (!contentMatch) {
+        return tag;
+    }
+    const quote =
+        contentMatch[2] !== undefined ? '"' : contentMatch[3] !== undefined ? "'" : "";
+    const content = contentMatch[2] || contentMatch[3] || contentMatch[4] || "";
+    const rewritten = rewriteRefreshContent(content, baseUrl, proxyUrlPrefix);
+    if (rewritten === null) {
+        return "";
+    }
+    if (rewritten === content) {
+        return tag;
+    }
+    let nextQuote = quote;
+    if (!nextQuote && /[\s"'=<>`]/.test(rewritten)) {
+        nextQuote = '"';
+    }
+    let escaped = rewritten;
+    if (nextQuote === '"') {
+        escaped = escaped.replace(/"/g, "&quot;");
+    } else if (nextQuote === "'") {
+        escaped = escaped.replace(/'/g, "&#39;");
+    }
+    return tag.replace(
+        contentMatch[0],
+        () => contentMatch[1] + "content=" + nextQuote + escaped + nextQuote
+    );
+}
+
+function rewriteMetaRefresh(html, baseUrl, proxyUrlPrefix) {
+    const rewriteFragment = (fragment) =>
+        fragment.replace(/<meta\b[^>]*>/gi, (tag) =>
+            rewriteMetaRefreshTag(tag, baseUrl, proxyUrlPrefix)
+        );
+    const source = String(html);
+    const scriptPattern = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+    let output = "";
+    let lastIndex = 0;
+    let match;
+    while ((match = scriptPattern.exec(source)) !== null) {
+        output += rewriteFragment(source.slice(lastIndex, match.index));
+        output += match[0];
+        lastIndex = scriptPattern.lastIndex;
+    }
+    output += rewriteFragment(source.slice(lastIndex));
+    return output;
+}
+
+function rewriteRefreshHeader(headers, baseUrl, proxyUrlPrefix) {
+    const refresh = headers.get("refresh");
+    if (refresh === null) {
+        return;
+    }
+    const rewritten = rewriteRefreshContent(refresh, baseUrl, proxyUrlPrefix);
+    if (rewritten === null) {
+        headers.delete("refresh");
+    } else if (rewritten !== refresh) {
+        headers.set("Refresh", rewritten);
+    }
+}
 var SITEPROXY_HEADER = new Uint8Array([0, 0, 83, 73, 84, 69, 80, 82, 79, 88, 89, 72, 68, 82, 0]);
 // Encode headers that exceed the platform limit into a body envelope. The
 // service worker removes the envelope before the page sees the response.
@@ -461,6 +619,8 @@ async function buildProxyResponse(
                 "; Path=/; HttpOnly; SameSite=Lax"
         );
     }
+    let targetUrlForRefresh = req.proxy_target_url || proxyResponse.url || "";
+    rewriteRefreshHeader(newResHeaders, targetUrlForRefresh, proxyUrlPrefix);
     if (NULL_BODY_STATUSES.has(proxyResponse.status)) {
         newResHeaders.delete("content-length");
         newResHeaders.delete("content-encoding");
@@ -673,6 +833,7 @@ async function rewriteResponseBody(
         decodedBody = UTF8_DECODER.decode(decodedBytes);
         if (isHtml) {
             decodedBody = stripMetaContentSecurityPolicy(decodedBody);
+            decodedBody = rewriteMetaRefresh(decodedBody, targetUrl, proxyUrlPrefix);
         }
         if (isJavaScript) {
             decodedBody = rewriteWindowLocation(decodedBody);
