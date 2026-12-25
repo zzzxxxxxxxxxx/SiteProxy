@@ -8,7 +8,7 @@ import {
     stripHopByHopHeaders
 } from "../src/proxy/headers.mjs";
 
-test("target-issued origin policy and transport headers are removed", () => {
+test("target-issued origin policy and transport headers are removed while document isolation headers are preserved", () => {
     const headers = new Headers({
         "Content-Security-Policy": "default-src 'none'",
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -26,6 +26,8 @@ test("target-issued origin policy and transport headers are removed", () => {
         "Timing-Allow-Origin": "*",
         "Content-Location": "https://example.com/other",
         "Referrer-Policy": "no-referrer",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "credentialless",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Content-Type": "text/html"
     });
@@ -51,6 +53,8 @@ test("target-issued origin policy and transport headers are removed", () => {
     ]) {
         assert.equal(headers.has(name), false, name);
     }
+    assert.equal(headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(headers.get("cross-origin-embedder-policy"), "credentialless");
     assert.equal(headers.get("content-type"), "text/html");
 });
 

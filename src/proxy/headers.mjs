@@ -9,8 +9,6 @@ import { getConfig } from "../config.mjs";
 export const UNSAFE_RESPONSE_HEADERS = [
     "content-security-policy",
     "content-security-policy-report-only",
-    "cross-origin-embedder-policy",
-    "cross-origin-opener-policy",
     "cross-origin-resource-policy",
     "x-frame-options",
     "strict-transport-security",

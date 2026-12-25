@@ -28,12 +28,12 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **压缩与编码处理**：支持 gzip/deflate 解压；改写后的响应自动更新 `Content-Encoding` 和 `Content-Length`，未改写的 gzip/br 响应会按运行环境是否已自动解压同步移除过期的编码头。
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：Worker 直接返回上游 WebSocket 连接，支持双向消息、子协议、Cookie 和页面真实 `Origin`；浏览器端恢复原始 `WebSocket.url`，并兼容传入已代理的 WebSocket 地址。
-- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体；同时覆盖 iframe/frame 的 `.src`、命名空间属性（如 SVG `xlink:href`）以及运行时写入的 CSS URL。
+- **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；相对地址按文档 `baseURI` 解析，避免单页应用修改历史地址后资源请求落到错误路径；`fetch` 会合并 `Request` 与 `init`，保留原请求体；同时覆盖 iframe/frame 的 `.src`、命名空间属性（如 SVG `xlink:href`）以及运行时写入的 CSS URL。
 - **postMessage 兼容**：页面向代理窗口发送消息时，仅当目标 origin 恰好是接收窗口的目标站点 origin 时改写为代理实际 origin；跨目标站点的页面收到的 `MessageEvent.origin` 还原为发送方目标页面的 origin，同一目标站点内部消息保留代理实际 origin，避免站点按自身地址做 origin 校验时失败。通过调用栈、窗口引用提示和脚本文件 URL 识别调用方 realm，尽量以调用方 realm 调用原生 `postMessage`，保留 `MessageEvent.source`。
 - **流媒体与 Web App Manifest**：自动改写 HLS/DASH manifest 以及 `application/manifest+json`/`.webmanifest` 中的启动地址、图标、截图、快捷方式等 URL。
 - **静态资源缓存**：通过 Workers Cache API 缓存公开的图片、字体、音视频、CSS/JS、wasm、PDF 和 manifest 等静态 GET 响应；缓存键包含 token 和目标 URL，带 `Set-Cookie`、`private`/`no-store`、`Authorization`、`Range` 或请求 `no-cache` 的请求/响应会跳过。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
-- **响应头清洗**：删除会在代理域名上产生作用的 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP、`Accept-CH`、`Referrer-Policy`、`Permissions-Policy`、`WWW-Authenticate`、`Speculation-Rules` 等目标响应头，并移除 `Connection` 声明的逐跳头。
+- **响应头清洗**：删除会在代理域名上产生作用的 CSP、HSTS、`Clear-Site-Data`、`Link`、`Accept-CH`、`Referrer-Policy`、`Permissions-Policy`、`WWW-Authenticate`、`Speculation-Rules` 等目标响应头，并移除 `Connection` 声明的逐跳头。目标的 `Cross-Origin-Opener-Policy` 和 `Cross-Origin-Embedder-Policy` 会保留，使依赖跨源隔离（如 SharedArrayBuffer/WASM 线程）的页面继续正常工作。
 - **请求诊断**：每个请求返回 `X-SiteProxy-Request-Id`；页面出现网络失败时显示可展开的 SiteProxy 诊断按钮。
 - **内置首页**：访问 `{proxy_url}{token_prefix}` 可以打开自动跟随浏览器明暗主题的导航页；可在浏览器中按 token 路径独立添加、删除和排序网站与分类，配置保存在本地 `localStorage`。
 - **无站点特判**：不内置针对具体域名、登录流程或页面结构的兼容补丁。
@@ -191,7 +191,7 @@ Hono 应用（workerd / Cloudflare Worker）
 ### 请求处理流程
 
 1. **返回客户端脚本**：所有配置都只在 `{token_prefix}` 下返回 `siteproxy-response-injected.js`，根级旧路径不再提供兼容。
-2. **清理响应策略**：删除 CSP、HSTS、`Clear-Site-Data`、`Link`、COOP/COEP、报告和传输提示、要求浏览器将功能绑定到目标源的策略头等会错误地作用于代理域名的响应头，并移除 `Connection` 声明的逐跳头。
+2. **清理响应策略**：删除 CSP、HSTS、`Clear-Site-Data`、`Link`、报告和传输提示、要求浏览器将功能绑定到目标源的策略头等会错误地作用于代理域名的响应头；保留用于跨源隔离的 COOP/COEP，并移除 `Connection` 声明的逐跳头。
 3. **首页与 Service Worker**：token 根路径返回内置首页；`{token_prefix}siteproxy_service_worker.js` 返回带有当前配置前缀的 Service Worker 脚本。
 4. **规范化目标地址**：`src/proxy/normalize.mjs` 把 token 路径、Referer、代理 Cookie 等不同来源的路径统一成 `{token_prefix}{protocol}/{host}/...`。
 5. **校验并转发请求**：`src/security/target.mjs` 拒绝私网和本地目标；`src/proxy/request.mjs` 过滤内部 Cookie、代理特征请求头和 `Connection` 声明的逐跳头，重写 `Referer`/`Origin`。客户端 fetch/XHR 附带的真实页面地址会用于生成目标 `Referer`/`Origin`、`Sec-Fetch-Site` 和 Cookie SameSite 判断。随后先尝试命中静态资源缓存，再用 `redirect: "manual"` 请求上游。workerd 的 `internet` 服务只允许公网地址，并在 DNS 解析和连接阶段再次执行限制。

@@ -184,7 +184,13 @@
                         this.frameName = frameName;
                     }
                     refreshBaseUrl() {
-                        this.baseUrl = new URL(removeProxyPrefixFallback(window.location.href));
+                        const documentBase =
+                            typeof document !== "undefined" &&
+                            document.baseURI &&
+                            new RegExp("^https?://", "i").test(document.baseURI)
+                                ? document.baseURI
+                                : window.location.href;
+                        this.baseUrl = new URL(removeProxyPrefixFallback(documentBase));
                         return this.baseUrl;
                     }
                     rewrite(input) {

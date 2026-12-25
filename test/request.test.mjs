@@ -486,6 +486,50 @@ test("hop-by-hop headers named by Connection are removed in both directions", as
     assert.equal(responseHeaders.get("content-length"), "2");
 });
 
+test("document isolation headers are preserved for proxied responses", async () => {
+    const request = new Request(
+        "https://proxy.example/default/https/earth.google.com/static/multi-threaded/versions/20261210_1201_RC01/index.html"
+    );
+    applyWorkerEnv({ token_prefix: tokenPrefix }, request.url);
+    let responseHeaders;
+    const context = {
+        req: {
+            url: request.url,
+            raw: request,
+            method: request.method,
+            extractedUrl: request.url,
+            arrayBuffer() {
+                return request.arrayBuffer();
+            },
+            header(name) {
+                return request.headers.get(name);
+            }
+        }
+    };
+    await proxyRequestMiddleware(
+        context,
+        async () => {},
+        {
+            fetch: async () =>
+                new Response("<html></html>", {
+                    headers: {
+                        "Content-Type": "text/html",
+                        "Cross-Origin-Opener-Policy": "same-origin",
+                        "Cross-Origin-Embedder-Policy": "credentialless",
+                        "Cross-Origin-Resource-Policy": "cross-origin"
+                    }
+                }),
+            responseModification: async ({ newResHeaders }) => {
+                responseHeaders = newResHeaders;
+                return new Response("<html></html>", { headers: newResHeaders });
+            }
+        }
+    );
+    assert.equal(responseHeaders.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(responseHeaders.get("cross-origin-embedder-policy"), "credentialless");
+    assert.equal(responseHeaders.has("cross-origin-resource-policy"), false);
+});
+
 async function runProxyForResponseCookies({ url, headers, env = {}, makeUpstream }) {
     const request = new Request(url, { headers });
     applyWorkerEnv({ token_prefix: tokenPrefix, ...env }, request.url);

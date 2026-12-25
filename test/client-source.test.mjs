@@ -93,7 +93,10 @@ test("non-user replace navigation stays an in-page history update", () => {
 });
 
 test("relative URLs use the current proxied location instead of the initial page URL", () => {
-    assert.match(clientSource, /refreshBaseUrl\(\) \{\s*this\.baseUrl = new URL\(/);
+    assert.match(
+        clientSource,
+        /refreshBaseUrl\(\) \{\s*const documentBase =\s*typeof document !== "undefined" &&\s*document\.baseURI &&\s*new RegExp\("\^https\?:\/\/", "i"\)\.test\(document\.baseURI\)\s*\?\s*document\.baseURI\s*:\s*window\.location\.href;\s*this\.baseUrl = new URL\(removeProxyPrefixFallback\(documentBase\)\);/
+    );
     assert.match(clientSource, /this\.refreshBaseUrl\(\);\s*const value = input;/);
 });
 
