@@ -72,7 +72,7 @@ test("postMessage rewrites target origins only for proxied recipients", () => {
     assert.equal(options.targetOrigin, "https://www.google.com");
 });
 
-test("MessageEvent.origin reports the source page target origin", () => {
+test("MessageEvent.origin reports cross-target origins and keeps same-target proxy origins", () => {
     const { window, FakeMessageEvent } = installShim();
     const source = { location: { origin: "https://proxy.example" } };
     source[Symbol.for("siteproxy.targetOrigin")] = "https://accounts.google.com";
@@ -80,14 +80,20 @@ test("MessageEvent.origin reports the source page target origin", () => {
         new FakeMessageEvent("https://proxy.example", source).origin,
         "https://accounts.google.com"
     );
+    const sameTargetSource = { location: { origin: "https://proxy.example" } };
+    sameTargetSource[Symbol.for("siteproxy.targetOrigin")] = "https://www.google.com";
+    assert.equal(
+        new FakeMessageEvent("https://proxy.example", sameTargetSource).origin,
+        "https://proxy.example"
+    );
     assert.equal(
         new FakeMessageEvent("https://proxy.example", window).origin,
-        "https://www.google.com"
+        "https://proxy.example"
     );
     const unmarked = { location: { origin: "https://proxy.example" } };
     assert.equal(
         new FakeMessageEvent("https://proxy.example", unmarked).origin,
-        "https://www.google.com"
+        "https://proxy.example"
     );
     assert.equal(
         new FakeMessageEvent("https://external.example", source).origin,

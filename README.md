@@ -29,7 +29,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：Worker 直接返回上游 WebSocket 连接，支持双向消息、子协议、Cookie 和页面真实 `Origin`；浏览器端恢复原始 `WebSocket.url`，并兼容传入已代理的 WebSocket 地址。
 - **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体；同时覆盖 iframe/frame 的 `.src`、命名空间属性（如 SVG `xlink:href`）以及运行时写入的 CSS URL。
-- **postMessage 兼容**：页面向代理窗口发送消息时，仅当目标 origin 恰好是接收窗口的目标站点 origin 时改写为代理实际 origin；页面收到的 `MessageEvent.origin` 还原为发送方目标页面的 origin。通过调用栈、窗口引用提示和脚本文件 URL 识别调用方 realm，尽量以调用方 realm 调用原生 `postMessage`，保留 `MessageEvent.source`。
+- **postMessage 兼容**：页面向代理窗口发送消息时，仅当目标 origin 恰好是接收窗口的目标站点 origin 时改写为代理实际 origin；跨目标站点的页面收到的 `MessageEvent.origin` 还原为发送方目标页面的 origin，同一目标站点内部消息保留代理实际 origin，避免站点按自身地址做 origin 校验时失败。通过调用栈、窗口引用提示和脚本文件 URL 识别调用方 realm，尽量以调用方 realm 调用原生 `postMessage`，保留 `MessageEvent.source`。
 - **流媒体与 Web App Manifest**：自动改写 HLS/DASH manifest 以及 `application/manifest+json`/`.webmanifest` 中的启动地址、图标、截图、快捷方式等 URL。
 - **静态资源缓存**：通过 Workers Cache API 缓存公开的图片、字体、音视频、CSS/JS、wasm、PDF 和 manifest 等静态 GET 响应；缓存键包含 token 和目标 URL，带 `Set-Cookie`、`private`/`no-store`、`Authorization`、`Range` 或请求 `no-cache` 的请求/响应会跳过。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。

@@ -2650,11 +2650,15 @@
                                 }
                                 try {
                                     const logicalOrigin = source[siteproxyMessageOriginKey];
-                                    if (typeof logicalOrigin === "string" && logicalOrigin) {
+                                    if (
+                                        typeof logicalOrigin === "string" &&
+                                        logicalOrigin &&
+                                        logicalOrigin !== siteproxyLogicalOrigin
+                                    ) {
                                         return logicalOrigin;
                                     }
                                 } catch (error) {}
-                                return siteproxyLogicalOrigin;
+                                return origin;
                             },
                             configurable: true,
                             enumerable: messageEventOriginDescriptor.enumerable
