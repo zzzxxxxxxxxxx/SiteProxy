@@ -29,6 +29,7 @@ SiteProxy 是一个基于 [Hono](https://hono.dev/) 的在线网页代理。访�
 - **大响应头支持**：超过平台限制的响应头会被编码进响应体，再由 Service Worker 解包。
 - **WebSocket 代理**：Worker 直接返回上游 WebSocket 连接，支持双向消息、子协议、Cookie 和页面真实 `Origin`；浏览器端恢复原始 `WebSocket.url`，并兼容传入已代理的 WebSocket 地址。
 - **运行时网络 API**：自动改写 `fetch`、XHR、EventSource、WebSocket、Worker、SharedWorker 和 `sendBeacon` 的目标地址；`fetch` 会合并 `Request` 与 `init`，保留原请求体；同时覆盖 iframe/frame 的 `.src`、命名空间属性（如 SVG `xlink:href`）以及运行时写入的 CSS URL。
+- **postMessage 兼容**：页面向代理窗口发送消息时，仅当目标 origin 恰好是接收窗口的目标站点 origin 时改写为代理实际 origin；页面收到的 `MessageEvent.origin` 还原为发送方目标页面的 origin。通过调用栈、窗口引用提示和脚本文件 URL 识别调用方 realm，尽量以调用方 realm 调用原生 `postMessage`，保留 `MessageEvent.source`。
 - **流媒体与 Web App Manifest**：自动改写 HLS/DASH manifest 以及 `application/manifest+json`/`.webmanifest` 中的启动地址、图标、截图、快捷方式等 URL。
 - **静态资源缓存**：通过 Workers Cache API 缓存公开的图片、字体、音视频、CSS/JS、wasm、PDF 和 manifest 等静态 GET 响应；缓存键包含 token 和目标 URL，带 `Set-Cookie`、`private`/`no-store`、`Authorization`、`Range` 或请求 `no-cache` 的请求/响应会跳过。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；workerd 出站网络限制为仅公网，从 DNS 结果和连接层阻止 SSRF。
@@ -297,6 +298,7 @@ Hono 应用（workerd / Cloudflare Worker）
 - **传统字符集页面**：只处理运行环境 `TextDecoder` 支持的字符集；无法识别的字符集仍会跳过内容注入，因此链接可能无法完全代理。
 - **存储隔离范围**：所有目标页面仍共用代理域名源。命名空间隔离只覆盖常规 `localStorage`/`sessionStorage` 访问，`IndexedDB`、OPFS、Cache API、`BroadcastChannel` 和同源 iframe 直接访问其他窗口存储未隔离。旧版本写入的未命名空间存储不会迁移，升级后目标网站可能需要重新登录或初始化本地数据。
 - **站点兼容性**：依赖严格 CSP、复杂登录流程或特殊协议的网站可能无法正常使用；YouTube 等站点可能受反爬策略影响。
+- **postMessage 范围**：只能转换代理域名内已注入脚本的窗口消息；与外部非代理页面通信仍使用原生 origin 规则。无法从调用栈、窗口引用或脚本文件 URL 识别调用方 realm 的严格脚本（如 `eval`/动态脚本）可能退化为以当前代理窗口作为 `MessageEvent.source`；未注入脚本的空白 iframe 或跨域 iframe 可能仍无法通过目标站点的 origin 校验。
 - **登录页风险**：代理页面可能被用于钓鱼，客户端会插入顶部警告条；请不要在通过代理打开的页面中输入敏感信息。
 - **Service Worker 依赖 HTTPS**：非 localhost 的纯 HTTP 部署无法注册 Service Worker，动态 URL 处理和大响应头还原会失效。
 

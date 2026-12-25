@@ -133,11 +133,19 @@ test("router history fallbacks can access the proxied window", () => {
     );
 });
 
-test("window.postMessage keeps its native identity for cross-frame calls", () => {
-    assert.doesNotMatch(
-        clientSource,
-        /window\.postMessage\s*=\s*new Proxy/
-    );
+test("window.postMessage translates proxied target origins without a Proxy wrapper", () => {
+    assert.match(clientSource, /POST_MESSAGE_SHIM_START/);
+    assert.match(clientSource, /Object\.defineProperty\(window, "postMessage"/);
+    assert.doesNotMatch(clientSource, /window\.postMessage\s*=\s*new Proxy/);
+});
+
+test("postMessage resolves the caller realm and preserves real sources", () => {
+    assert.match(clientSource, /findCallerRealmByFileName/);
+    assert.match(clientSource, /callerFrame\.getFileName\(\)/);
+    assert.match(clientSource, /createExternalRealmPostMessage/);
+    assert.match(clientSource, /queueMicrotask\(clearHint\)/);
+    assert.match(clientSource, /wrapWindowAccessor\(window, "parent", markPostMessageCaller\)/);
+    assert.match(clientSource, /Object\.defineProperty\(MessageEvent\.prototype, "origin"/);
 });
 
 test("window constructors keep their prototypes while methods remain bound", () => {

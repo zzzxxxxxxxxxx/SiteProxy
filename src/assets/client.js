@@ -2129,6 +2129,620 @@
                         }
                     }
                 });
+                // POST_MESSAGE_SHIM_START
+                (function () {
+                    const siteproxyLogicalOrigin = proxy_real_protocol + "://" + proxy_real_host;
+                    const symbolFor = (name, fallback) =>
+                        typeof Symbol === "function" && typeof Symbol.for === "function"
+                            ? Symbol.for(name)
+                            : fallback;
+                    const siteproxyMessageOriginKey = symbolFor(
+                        "siteproxy.targetOrigin",
+                        "___siteproxy_target_origin"
+                    );
+                    const siteproxyMessageRealmKey = symbolFor(
+                        "siteproxy.postMessageRealm",
+                        "___siteproxy_post_message_realm"
+                    );
+                    const siteproxyMessageHintKey = symbolFor(
+                        "siteproxy.postMessageHint",
+                        "___siteproxy_post_message_hint"
+                    );
+                    try {
+                        Object.defineProperty(window, siteproxyMessageOriginKey, {
+                            value: siteproxyLogicalOrigin,
+                            configurable: true
+                        });
+                    } catch (error) {}
+                    const originalPostMessageDescriptor = Object.getOwnPropertyDescriptor(
+                        window,
+                        "postMessage"
+                    );
+                    const originalWindowPostMessage = window.postMessage;
+                    if (typeof originalWindowPostMessage !== "function") {
+                        return;
+                    }
+                    const actualProxyOrigin = window.location.origin;
+                    let postMessageImplementation = originalWindowPostMessage;
+                    const recipientLogicalOrigin = (recipient) => {
+                        if (
+                            !recipient ||
+                            (typeof recipient !== "object" && typeof recipient !== "function")
+                        ) {
+                            return null;
+                        }
+                        try {
+                            const origin = recipient[siteproxyMessageOriginKey];
+                            if (typeof origin === "string" && origin) {
+                                return origin;
+                            }
+                        } catch (error) {
+                            return null;
+                        }
+                        try {
+                            if (recipient.location.origin === actualProxyOrigin) {
+                                return siteproxyLogicalOrigin;
+                            }
+                        } catch (error) {}
+                        return null;
+                    };
+                    const rewritePostMessageTargetOrigin = (targetOrigin, recipientOrigin) => {
+                        if (targetOrigin === "*" || targetOrigin == null || !recipientOrigin) {
+                            return targetOrigin;
+                        }
+                        let rawOrigin;
+                        let parsed;
+                        try {
+                            rawOrigin = String(targetOrigin);
+                            parsed = new URL(rawOrigin);
+                        } catch (error) {
+                            return targetOrigin;
+                        }
+                        if (
+                            rawOrigin !== parsed.origin ||
+                            (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+                        ) {
+                            return targetOrigin;
+                        }
+                        if (parsed.origin === recipientOrigin) {
+                            return actualProxyOrigin;
+                        }
+                        return targetOrigin;
+                    };
+                    const rewritePostMessageArguments = (args, recipient) => {
+                        if (args.length < 2) {
+                            return;
+                        }
+                        const recipientOrigin = recipientLogicalOrigin(recipient);
+                        if (!recipientOrigin) {
+                            return;
+                        }
+                        const target = args[1];
+                        if (target && typeof target === "object") {
+                            try {
+                                if ("targetOrigin" in target) {
+                                    const original = target.targetOrigin;
+                                    const rewritten = rewritePostMessageTargetOrigin(
+                                        original,
+                                        recipientOrigin
+                                    );
+                                    if (rewritten !== original) {
+                                        args[1] = Object.assign({}, target, {
+                                            targetOrigin: rewritten
+                                        });
+                                    }
+                                }
+                            } catch (error) {}
+                            return;
+                        }
+                        args[1] = rewritePostMessageTargetOrigin(target, recipientOrigin);
+                    };
+                    const siteproxyRealmPostMessage = function (message, targetOrigin, transfer) {
+                        const recipient = this == null ? window : this;
+                        const args = Array.prototype.slice.call(arguments);
+                        rewritePostMessageArguments(args, recipient);
+                        return Reflect.apply(postMessageImplementation, recipient, args);
+                    };
+                    try {
+                        Object.defineProperty(window, siteproxyMessageRealmKey, {
+                            value: { postMessage: siteproxyRealmPostMessage },
+                            configurable: true
+                        });
+                    } catch (error) {}
+                    const markPostMessageCaller = (target) => {
+                        if (
+                            !target ||
+                            target === window ||
+                            (typeof target !== "object" && typeof target !== "function")
+                        ) {
+                            return target;
+                        }
+                        try {
+                            const origin = target[siteproxyMessageOriginKey];
+                            if (typeof origin !== "string" || !origin) {
+                                return target;
+                            }
+                            const hint = { wrapper: siteproxyRealmPostMessage };
+                            target[siteproxyMessageHintKey] = hint;
+                            const clearHint = function () {
+                                try {
+                                    if (target[siteproxyMessageHintKey] === hint) {
+                                        delete target[siteproxyMessageHintKey];
+                                    }
+                                } catch (error) {}
+                            };
+                            if (typeof queueMicrotask === "function") {
+                                queueMicrotask(clearHint);
+                            } else {
+                                Promise.resolve().then(clearHint);
+                            }
+                        } catch (error) {}
+                        return target;
+                    };
+                    const callerRealmCache = new WeakMap();
+                    const externalRealmWrapperCache = new WeakMap();
+                    const createExternalRealmPostMessage = (
+                        callerConstructor,
+                        recipientOrigin
+                    ) => {
+                        let perOrigin = externalRealmWrapperCache.get(callerConstructor);
+                        if (!perOrigin) {
+                            perOrigin = new Map();
+                            externalRealmWrapperCache.set(callerConstructor, perOrigin);
+                        }
+                        if (perOrigin.has(recipientOrigin)) {
+                            return perOrigin.get(recipientOrigin);
+                        }
+                        let wrapper = null;
+                        try {
+                            const factory = callerConstructor(
+                                "nativePostMessage",
+                                "actualProxyOrigin",
+                                "recipientOrigin",
+                                [
+                                    "return function siteproxyPostMessage(message, targetOrigin, transfer) {",
+                                    "    var args = Array.prototype.slice.call(arguments);",
+                                    "    function rewrite(value) {",
+                                    "        if (value === '*' || value == null) {",
+                                    "            return value;",
+                                    "        }",
+                                    "        var raw;",
+                                    "        var parsed;",
+                                    "        try {",
+                                    "            raw = String(value);",
+                                    "            parsed = new URL(raw);",
+                                    "        } catch (error) {",
+                                    "            return value;",
+                                    "        }",
+                                    "        if (raw === '*' || raw === '/') {",
+                                    "            return value;",
+                                    "        }",
+                                    "        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {",
+                                    "            return value;",
+                                    "        }",
+                                    "        if (raw !== parsed.origin) {",
+                                    "            return value;",
+                                    "        }",
+                                    "        if (parsed.origin === recipientOrigin) {",
+                                    "            return actualProxyOrigin;",
+                                    "        }",
+                                    "        return value;",
+                                    "    }",
+                                    "    if (args.length > 1) {",
+                                    "        if (args[1] && typeof args[1] === 'object') {",
+                                    "            try {",
+                                    "                if ('targetOrigin' in args[1]) {",
+                                    "                    var original = args[1].targetOrigin;",
+                                    "                    var rewritten = rewrite(original);",
+                                    "                    if (rewritten !== original) {",
+                                    "                        var copy = {};",
+                                    "                        for (var key in args[1]) {",
+                                    "                            copy[key] = args[1][key];",
+                                    "                        }",
+                                    "                        copy.targetOrigin = rewritten;",
+                                    "                        args[1] = copy;",
+                                    "                    }",
+                                    "                }",
+                                    "            } catch (error) {}",
+                                    "        } else {",
+                                    "            args[1] = rewrite(args[1]);",
+                                    "        }",
+                                    "    }",
+                                    "    return Reflect.apply(nativePostMessage, this == null ? window : this, args);",
+                                    "};"
+                                ].join("\n")
+                            );
+                            wrapper = factory(
+                                originalWindowPostMessage,
+                                actualProxyOrigin,
+                                recipientOrigin || siteproxyLogicalOrigin
+                            );
+                        } catch (error) {
+                            wrapper = null;
+                        }
+                        perOrigin.set(recipientOrigin, wrapper);
+                        return wrapper;
+                    };
+                    const findCallerRealmByFileName = (callerFrame) => {
+                        let fileName = null;
+                        try {
+                            fileName = callerFrame.getFileName();
+                        } catch (error) {
+                            fileName = null;
+                        }
+                        if (typeof fileName !== "string" || !fileName) {
+                            return null;
+                        }
+                        let callUrl = null;
+                        try {
+                            callUrl = new URL(fileName);
+                        } catch (error) {
+                            return null;
+                        }
+                        if (callUrl.origin !== actualProxyOrigin) {
+                            return null;
+                        }
+                        let proxyBasePath = "/";
+                        try {
+                            proxyBasePath = new URL(proxy_url_prefix).pathname;
+                        } catch (error) {}
+                        const matches = [];
+                        const seenWindows = [];
+                        const visitWindow = (candidate, depth) => {
+                            if (
+                                !candidate ||
+                                (typeof candidate !== "object" && typeof candidate !== "function")
+                            ) {
+                                return;
+                            }
+                            if (seenWindows.indexOf(candidate) !== -1) {
+                                return;
+                            }
+                            seenWindows.push(candidate);
+                            try {
+                                const marker = candidate[siteproxyMessageOriginKey];
+                                if (typeof marker === "string" && marker) {
+                                    const logical = new URL(marker);
+                                    const targetPrefix =
+                                        proxyBasePath +
+                                        logical.protocol.replace(":", "") +
+                                        "/" +
+                                        logical.host +
+                                        "/";
+                                    if (callUrl.pathname.startsWith(targetPrefix)) {
+                                        let exact = false;
+                                        try {
+                                            exact = candidate.location.pathname === callUrl.pathname;
+                                        } catch (error) {}
+                                        const realm = candidate[siteproxyMessageRealmKey];
+                                        if (realm && typeof realm.postMessage === "function") {
+                                            matches.push({
+                                                wrapper: realm.postMessage,
+                                                exact: exact
+                                            });
+                                        }
+                                    }
+                                }
+                            } catch (error) {}
+                            if (depth >= 8) {
+                                return;
+                            }
+                            try {
+                                visitWindow(candidate.top, depth + 1);
+                            } catch (error) {}
+                            try {
+                                visitWindow(candidate.parent, depth + 1);
+                            } catch (error) {}
+                            try {
+                                visitWindow(candidate.opener, depth + 1);
+                            } catch (error) {}
+                            let childCount = 0;
+                            try {
+                                childCount = candidate.length;
+                            } catch (error) {
+                                childCount = 0;
+                            }
+                            for (let index = 0; index < childCount; index++) {
+                                try {
+                                    visitWindow(candidate[index], depth + 1);
+                                } catch (error) {}
+                            }
+                        };
+                        try {
+                            visitWindow(window, 0);
+                        } catch (error) {}
+                        if (!matches.length) {
+                            return null;
+                        }
+                        for (let index = 0; index < matches.length; index++) {
+                            if (matches[index].exact) {
+                                return matches[index].wrapper;
+                            }
+                        }
+                        return matches[0].wrapper;
+                    };
+                    const findCallerRealmPostMessage = (getterFunction) => {
+                        let frames = null;
+                        const previousPrepareStackTrace = Error.prepareStackTrace;
+                        try {
+                            Error.prepareStackTrace = function (error, callSites) {
+                                return callSites;
+                            };
+                            const stackError = new Error();
+                            frames = stackError.stack;
+                        } catch (error) {
+                            frames = null;
+                        } finally {
+                            try {
+                                Error.prepareStackTrace = previousPrepareStackTrace;
+                            } catch (error) {}
+                        }
+                        if (!frames || typeof frames.length !== "number") {
+                            return null;
+                        }
+                        let callerFrame = null;
+                        for (let index = 0; index < frames.length; index++) {
+                            const frame = frames[index];
+                            let frameFunction = null;
+                            try {
+                                frameFunction = frame.getFunction();
+                            } catch (error) {
+                                frameFunction = null;
+                            }
+                            if (
+                                frameFunction === findCallerRealmPostMessage ||
+                                frameFunction === getterFunction
+                            ) {
+                                continue;
+                            }
+                            callerFrame = frame;
+                            break;
+                        }
+                        if (!callerFrame) {
+                            return null;
+                        }
+                        let callerFunction = null;
+                        try {
+                            callerFunction = callerFrame.getFunction();
+                        } catch (error) {
+                            callerFunction = null;
+                        }
+                        if (typeof callerFunction !== "function") {
+                            return findCallerRealmByFileName(callerFrame);
+                        }
+                        let callerConstructor = null;
+                        try {
+                            const prototype = Object.getPrototypeOf(callerFunction);
+                            callerConstructor = prototype && prototype.constructor;
+                        } catch (error) {
+                            callerConstructor = null;
+                        }
+                        if (typeof callerConstructor !== "function") {
+                            try {
+                                callerConstructor = callerFunction.constructor;
+                            } catch (error) {
+                                callerConstructor = null;
+                            }
+                        }
+                        if (typeof callerConstructor !== "function") {
+                            return null;
+                        }
+                        if (callerRealmCache.has(callerConstructor)) {
+                            return callerRealmCache.get(callerConstructor);
+                        }
+                        let callerGlobal = null;
+                        try {
+                            callerGlobal = callerConstructor("return this")();
+                        } catch (error) {
+                            callerGlobal = null;
+                        }
+                        if (callerGlobal) {
+                            let realm = null;
+                            try {
+                                realm = callerGlobal[siteproxyMessageRealmKey];
+                            } catch (error) {
+                                realm = null;
+                            }
+                            if (realm && typeof realm.postMessage === "function") {
+                                callerRealmCache.set(callerConstructor, realm.postMessage);
+                                return realm.postMessage;
+                            }
+                        }
+                        const recipientOrigin = recipientLogicalOrigin(window);
+                        if (!recipientOrigin) {
+                            return null;
+                        }
+                        return createExternalRealmPostMessage(callerConstructor, recipientOrigin);
+                    };
+                    function getPostMessage() {
+                        const callerWrapper = findCallerRealmPostMessage(getPostMessage);
+                        if (typeof callerWrapper === "function") {
+                            return callerWrapper;
+                        }
+                        let hint = null;
+                        try {
+                            hint = window[siteproxyMessageHintKey];
+                        } catch (error) {
+                            hint = null;
+                        }
+                        if (hint && typeof hint.wrapper === "function") {
+                            return hint.wrapper;
+                        }
+                        return siteproxyRealmPostMessage;
+                    }
+                    try {
+                        Object.defineProperty(window, "postMessage", {
+                            get: getPostMessage,
+                            set: function (value) {
+                                postMessageImplementation = value;
+                            },
+                            configurable: true,
+                            enumerable: originalPostMessageDescriptor
+                                ? originalPostMessageDescriptor.enumerable
+                                : true
+                        });
+                    } catch (error) {
+                        try {
+                            window.postMessage = siteproxyRealmPostMessage;
+                        } catch (fallbackError) {}
+                    }
+                    const messageEventSourceDescriptor =
+                        typeof MessageEvent === "function" && MessageEvent.prototype
+                            ? Object.getOwnPropertyDescriptor(MessageEvent.prototype, "source")
+                            : null;
+                    const messageEventOriginDescriptor =
+                        typeof MessageEvent === "function" && MessageEvent.prototype
+                            ? Object.getOwnPropertyDescriptor(MessageEvent.prototype, "origin")
+                            : null;
+                    if (
+                        messageEventSourceDescriptor &&
+                        typeof messageEventSourceDescriptor.get === "function" &&
+                        messageEventSourceDescriptor.configurable
+                    ) {
+                        Object.defineProperty(MessageEvent.prototype, "source", {
+                            get: function () {
+                                return markPostMessageCaller(
+                                    messageEventSourceDescriptor.get.call(this)
+                                );
+                            },
+                            configurable: true,
+                            enumerable: messageEventSourceDescriptor.enumerable
+                        });
+                    }
+                    if (
+                        messageEventOriginDescriptor &&
+                        typeof messageEventOriginDescriptor.get === "function" &&
+                        messageEventOriginDescriptor.configurable
+                    ) {
+                        Object.defineProperty(MessageEvent.prototype, "origin", {
+                            get: function () {
+                                const origin = messageEventOriginDescriptor.get.call(this);
+                                if (origin !== actualProxyOrigin) {
+                                    return origin;
+                                }
+                                let source = null;
+                                if (
+                                    messageEventSourceDescriptor &&
+                                    typeof messageEventSourceDescriptor.get === "function"
+                                ) {
+                                    try {
+                                        source = messageEventSourceDescriptor.get.call(this);
+                                    } catch (error) {
+                                        source = null;
+                                    }
+                                } else {
+                                    try {
+                                        source = this.source;
+                                    } catch (error) {
+                                        source = null;
+                                    }
+                                }
+                                if (!source) {
+                                    return origin;
+                                }
+                                try {
+                                    const sourceOrigin = source.location && source.location.origin;
+                                    if (sourceOrigin !== actualProxyOrigin) {
+                                        return origin;
+                                    }
+                                } catch (error) {
+                                    return origin;
+                                }
+                                try {
+                                    const logicalOrigin = source[siteproxyMessageOriginKey];
+                                    if (typeof logicalOrigin === "string" && logicalOrigin) {
+                                        return logicalOrigin;
+                                    }
+                                } catch (error) {}
+                                return siteproxyLogicalOrigin;
+                            },
+                            configurable: true,
+                            enumerable: messageEventOriginDescriptor.enumerable
+                        });
+                    }
+                    const wrapWindowAccessor = function (owner, property, afterGet) {
+                        let descriptor = null;
+                        try {
+                            descriptor = Object.getOwnPropertyDescriptor(owner, property);
+                        } catch (error) {
+                            return;
+                        }
+                        if (
+                            !descriptor ||
+                            typeof descriptor.get !== "function" ||
+                            !descriptor.configurable
+                        ) {
+                            return;
+                        }
+                        try {
+                            Object.defineProperty(owner, property, {
+                                get: function () {
+                                    const value = descriptor.get.call(this);
+                                    try {
+                                        afterGet(value);
+                                    } catch (error) {}
+                                    return value;
+                                },
+                                set: descriptor.set,
+                                configurable: true,
+                                enumerable: descriptor.enumerable
+                            });
+                        } catch (error) {}
+                    };
+                    const markFrameChildren = function () {
+                        try {
+                            const frameCount = window.length;
+                            for (let index = 0; index < frameCount; index++) {
+                                markPostMessageCaller(window[index]);
+                            }
+                        } catch (error) {}
+                    };
+                    wrapWindowAccessor(window, "parent", markPostMessageCaller);
+                    wrapWindowAccessor(window, "opener", markPostMessageCaller);
+                    wrapWindowAccessor(window, "frames", markFrameChildren);
+                    if (window.HTMLIFrameElement && window.HTMLIFrameElement.prototype) {
+                        wrapWindowAccessor(
+                            window.HTMLIFrameElement.prototype,
+                            "contentWindow",
+                            markPostMessageCaller
+                        );
+                    }
+                    if (window.HTMLFrameElement && window.HTMLFrameElement.prototype) {
+                        wrapWindowAccessor(
+                            window.HTMLFrameElement.prototype,
+                            "contentWindow",
+                            markPostMessageCaller
+                        );
+                    }
+                    if (window.Document && window.Document.prototype) {
+                        wrapWindowAccessor(
+                            window.Document.prototype,
+                            "defaultView",
+                            markPostMessageCaller
+                        );
+                    }
+                    try {
+                        const openDescriptor = Object.getOwnPropertyDescriptor(window, "open");
+                        if (
+                            openDescriptor &&
+                            typeof openDescriptor.value === "function" &&
+                            openDescriptor.configurable
+                        ) {
+                            const originalOpen = openDescriptor.value;
+                            Object.defineProperty(window, "open", {
+                                value: function () {
+                                    return markPostMessageCaller(
+                                        Reflect.apply(originalOpen, this, arguments)
+                                    );
+                                },
+                                writable: openDescriptor.writable,
+                                configurable: true,
+                                enumerable: openDescriptor.enumerable
+                            });
+                        }
+                    } catch (error) {}
+                })();
+                // POST_MESSAGE_SHIM_END
                 if (typeof window.fetch === "function") {
                     var originalFetch = window.fetch;
                     window.fetch = new Proxy(originalFetch, {
