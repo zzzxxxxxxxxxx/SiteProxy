@@ -41,7 +41,7 @@ Hono Worker（Cloudflare Workers / workerd）
 - **密码式访问控制**：`token_prefix` 同时是访问路径和密码；所有新路由都在 token 作用域内，缺少 `token_prefix` 时所有请求返回 `503`。
 - **公网路径伪装**：使用非 `/default/` 的 token 时，token 范围之外的根路径显示通用 nginx 欢迎页，其余路径（包括不存在或非 GET 的请求）显示 nginx 404。
 - **Scramjet 浏览器端改写**：外壳加载固定版本的 Scramjet 运行时，Service Worker 在浏览器内完成页面和动态请求的代理，不依赖 Worker 修改目标页面内容。
-- **无 Wisp 的 HTTP 传输**：页面把请求元数据和请求体封装成信封发送给 Worker；Worker 校验目标、清理逐跳请求头并把 `Accept-Encoding` 固定为 `identity` 后请求上游，返回前移除目标站点的策略/认证响应头，再把状态、响应头和响应体以流式信封返回。
+- **无 Wisp 的 HTTP 传输**：页面把请求元数据和请求体封装成信封发送给 Worker；Service Worker 收不到浏览器自动生成的 `Accept-Language`，传输层会在缺少时用 `navigator.languages` 补齐，让目标网站按浏览器语言而不是出口 IP 选择语言。Worker 校验目标、清理逐跳请求头并把 `Accept-Encoding` 固定为 `identity` 后请求上游，返回前移除目标站点的策略/认证响应头，再把状态、响应头和响应体以流式信封返回。
 - **WebSocket 桥接**：WebSocket 连接通过 `{token_prefix}__siteproxy/ws` 建立，Worker 校验目标后用上游 WebSocket 连接双向转发帧，不引入 Wisp 或额外后端。
 - **安全目标校验**：应用层拒绝 loopback、私网、链路本地和云元数据地址；`workerd.capnp` 将出站网络限制为仅公网，DNS 和连接阶段再次阻止私网访问。
 - **响应头与隔离**：外壳页面保持 `Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp`，让依赖 SharedArrayBuffer/WASM 线程的目标页面继续工作；Worker 在目标响应离开传输端点前移除 CSP、X-Frame-Options、HSTS、权限策略、`WWW-Authenticate`、`Report-To`、`Alt-Svc` 等会作用在代理源上的头部。SiteProxy 自有页面添加 `frame-ancestors 'self'`、`nosniff`、`Referrer-Policy: same-origin` 等保护头。

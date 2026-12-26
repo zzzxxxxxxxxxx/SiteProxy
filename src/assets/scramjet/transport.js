@@ -14,6 +14,55 @@
     const textEncoder = new TextEncoder();
     const textDecoder = new TextDecoder();
 
+    function acceptLanguageValue() {
+        const languages = [];
+        if (typeof navigator !== "undefined") {
+            const candidates = Array.isArray(navigator.languages) && navigator.languages.length > 0
+                ? navigator.languages
+                : (navigator.language ? [navigator.language] : []);
+            for (const candidate of candidates) {
+                const language = String(candidate || "").trim();
+                if (language && !languages.includes(language)) {
+                    languages.push(language);
+                }
+            }
+        }
+        return languages.map(function (language, index) {
+            if (index === 0) {
+                return language;
+            }
+            return language + ";q=" + Math.max(0.1, 1 - index / 10).toFixed(1);
+        }).join(",");
+    }
+
+    function withAcceptLanguage(headers) {
+        const result = [];
+        let hasAcceptLanguage = false;
+        if (Array.isArray(headers)) {
+            for (const header of headers) {
+                if (!Array.isArray(header) || header.length < 2) {
+                    result.push(header);
+                    continue;
+                }
+                if (String(header[0]).toLowerCase() === "accept-language") {
+                    if (String(header[1]).trim()) {
+                        hasAcceptLanguage = true;
+                        result.push(header);
+                    }
+                    continue;
+                }
+                result.push(header);
+            }
+        }
+        if (!hasAcceptLanguage) {
+            const value = acceptLanguageValue();
+            if (value) {
+                result.push(["accept-language", value]);
+            }
+        }
+        return result;
+    }
+
     function concatBytes(left, right) {
         if (!left || left.length === 0) {
             return right;
@@ -108,7 +157,7 @@
             const metadata = {
                 url: remote.href,
                 method: method || "GET",
-                headers: Array.isArray(headers) ? headers : [],
+                headers: withAcceptLanguage(headers),
                 hasBody: bodyBytes !== null
             };
             const metadataBytes = textEncoder.encode(JSON.stringify(metadata));
