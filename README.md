@@ -223,7 +223,7 @@ token_prefix="/your-password/"
 | `npm run wrangler-login` | 引导 Wrangler 登录 Cloudflare |
 | `npm run deploy-cf-worker` | 使用 `wrangler.jsonc` 部署 Worker |
 
-`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用两处兼容补丁：动态 import 的 TrustedScriptURL 取值，以及让 `import.meta.resolve` 查询页面 import map（GitHub 等站点依赖它把旧 hash 资源映射到新文件）。任一锚点缺失都会直接让构建失败。
+`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用三处兼容补丁：动态 import 的 TrustedScriptURL 取值、让 `import.meta.resolve` 查询页面 import map（GitHub 等站点依赖它把旧 hash 资源映射到新文件），以及处理 `about:srcdoc` 的嵌套 iframe 时用文档基础 URL 代替不可用的 `null` origin（Duck.ai 的验证码 iframe 依赖这项修复）。任一锚点缺失都会直接让构建失败。
 
 ## 已知限制与注意事项
 

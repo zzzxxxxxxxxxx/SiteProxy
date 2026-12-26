@@ -23,3 +23,13 @@ test("Scramjet import.meta.resolve helper consults the document import map", () 
     assert.match(patched, /\(0,n\.bb\)\(state,spec,base\)/);
     assert.equal(patched, patchScramjetRuntime(patched));
 });
+
+test("Scramjet srcdoc rewrite falls back to the document base for an opaque origin", () => {
+    const source = fs.readFileSync(scramjetBundle, "utf8");
+    const patched = patchScramjetRuntime(source);
+    assert.match(
+        patched,
+        /origin:new a\.xP\("null"===r\.origin\.origin\?r\.base\.origin:r\.origin\.origin\),base:new a\.xP\("null"===r\.origin\.origin\?r\.base:r\.origin\.origin\)/
+    );
+    assert.equal(patched, patchScramjetRuntime(patched));
+});
