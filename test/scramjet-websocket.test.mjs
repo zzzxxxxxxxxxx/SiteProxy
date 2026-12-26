@@ -278,6 +278,55 @@ test("websocket handshake rejects invalid subprotocols without contacting upstre
     }
 });
 
+test("websocket handshake forwards long JWT-like subprotocols", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalResponse = globalThis.Response;
+    const originalWebSocketPair = globalThis.WebSocketPair;
+    const [, server] = fakePair();
+    const longProtocol = "xai-x-user." + "a".repeat(900);
+    let upstreamCall = null;
+    try {
+        globalThis.Response = fakeResponseClass();
+        globalThis.fetch = async (url, init) => {
+            upstreamCall = { url, init };
+            return {
+                status: 101,
+                headers: new Headers({
+                    "sec-websocket-protocol": longProtocol,
+                    "sec-websocket-extensions": ""
+                }),
+                webSocket: new FakeSocket()
+            };
+        };
+        await handleScramjetWebSocket(upgradeRequest(), {
+            proxyUrl: "https://proxy.example"
+        });
+        server.emit("message", {
+            data: JSON.stringify({
+                type: "connect",
+                url: "wss://example.com/socket",
+                protocols: [longProtocol],
+                headers: []
+            })
+        });
+        await waitFor(() => upstreamCall && server.sent.length > 0);
+
+        assert.equal(
+            upstreamCall.init.headers.get("sec-websocket-protocol"),
+            longProtocol
+        );
+        assert.deepEqual(JSON.parse(server.sent[0]), {
+            type: "open",
+            protocol: longProtocol,
+            extensions: ""
+        });
+    } finally {
+        globalThis.fetch = originalFetch;
+        globalThis.Response = originalResponse;
+        globalThis.WebSocketPair = originalWebSocketPair;
+    }
+});
+
 test("websocket handshake rejects oversized handshakes", async () => {
     const originalFetch = globalThis.fetch;
     const originalResponse = globalThis.Response;

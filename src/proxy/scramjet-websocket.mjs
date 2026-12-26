@@ -96,7 +96,6 @@ function upstreamHeaders(rawHeaders, targetUrl, protocols) {
             const protocol = String(value);
             if (
                 !protocol ||
-                protocol.length > 128 ||
                 !/^[A-Za-z0-9!#$%&'*+\-.^_|~]+$/.test(protocol)
             ) {
                 throw new Error("Invalid WebSocket subprotocol");
