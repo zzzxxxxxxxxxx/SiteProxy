@@ -24,6 +24,9 @@ test("shell page is served for canonical target paths with isolation headers", a
         assert.match(body, /scramjet\.js/);
         assert.match(body, /<iframe id="frame"/);
         assert.match(body, /waitForReady\(8000\)/);
+        assert.equal(body.includes('id="address"'), false);
+        assert.equal(body.includes('id="nav"'), false);
+        assert.equal(body.includes("<form"), false);
     }
 });
 
@@ -85,6 +88,10 @@ test("embedded Scramjet runtime assets are served from the token scope", async (
     assert.match(bootstrapSource, /new api\.Controller/);
     assert.match(bootstrapSource, /__siteproxy\/transport/);
     assert.equal(bootstrapSource.includes("serviceWorker.ready"), false);
+    assert.equal(bootstrapSource.includes('getElementById("address")'), false);
+    assert.equal(bootstrapSource.includes('getElementById("nav")'), false);
+    assert.equal(bootstrapSource.includes("UrlWatcherPlugin"), true);
+    assert.match(bootstrapSource, /frame\.go\(initialTarget\.href\)/);
 
     const wasm = await appFetch("/secret/scramjet/scramjet.wasm");
     const bytes = new Uint8Array(await wasm.arrayBuffer());

@@ -6,12 +6,8 @@
 
     const prefix = window.__SITEPROXY_PREFIX__;
     const status = document.getElementById("status");
-    const address = document.getElementById("address");
-    const form = document.getElementById("nav");
-    const reloadButton = document.getElementById("reload");
     const frameElement = document.getElementById("frame");
     let frame = null;
-    let currentTarget = "";
 
     function showError(error) {
         const message = error && error.message ? error.message : String(error);
@@ -43,35 +39,6 @@
         return target;
     }
 
-    function normalizeAddress(value) {
-        const raw = String(value || "").trim();
-        if (!raw) {
-            return null;
-        }
-        try {
-            let candidate = raw;
-            if (raw.startsWith(location.origin + prefix)) {
-                const parsed = parseTargetFromPath(new URL(raw).pathname);
-                if (parsed) {
-                    const outer = new URL(raw);
-                    parsed.search = outer.search;
-                    parsed.hash = outer.hash;
-                    candidate = parsed.href;
-                }
-            }
-            if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
-                candidate = "https://" + candidate;
-            }
-            const target = new URL(candidate);
-            if (target.protocol !== "http:" && target.protocol !== "https:") {
-                return null;
-            }
-            return target.href;
-        } catch {
-            return null;
-        }
-    }
-
     function proxyPathForTarget(input) {
         const target = input instanceof URL ? input : new URL(input);
         return prefix + target.protocol.replace(/:$/, "") + "/" + target.host + target.pathname + target.search + target.hash;
@@ -85,8 +52,6 @@
         if (!initialTarget) {
             throw new Error("无效的代理地址");
         }
-        currentTarget = initialTarget.href;
-        address.value = currentTarget;
 
         const api = window.$scramjetController;
         const config = api.config;
@@ -131,8 +96,6 @@
                     if (target.protocol !== "http:" && target.protocol !== "https:") {
                         return;
                     }
-                    currentTarget = target.href;
-                    address.value = target.href;
                     const proxyPath = proxyPathForTarget(target);
                     if (proxyPath !== location.pathname + location.search + location.hash) {
                         history.replaceState(null, "", proxyPath);
@@ -145,26 +108,7 @@
         }
 
         frame = controller.createFrame(frameElement, { plugins });
-        frame.go(currentTarget);
-    }
-
-    if (form) {
-        form.addEventListener("submit", function (event) {
-            event.preventDefault();
-            const target = normalizeAddress(address.value);
-            if (!target || !frame) {
-                return;
-            }
-            frame.go(target);
-            address.blur();
-        });
-    }
-    if (reloadButton) {
-        reloadButton.addEventListener("click", function () {
-            if (frame && currentTarget) {
-                frame.go(currentTarget);
-            }
-        });
+        frame.go(initialTarget.href);
     }
     start().catch(showError);
 })();
