@@ -14,3 +14,12 @@ test("Scramjet dynamic import helper coerces TrustedScriptURL specifiers", () =>
     assert.match(patched, /value:function\(t,a\)\{a=\(0,i\.Qf\)\(a\);let l=/);
     assert.equal(patched, patchScramjetRuntime(patched));
 });
+
+test("Scramjet import.meta.resolve helper consults the document import map", () => {
+    const source = fs.readFileSync(scramjetBundle, "utf8");
+    const patched = patchScramjetRuntime(source);
+    assert.match(patched, /e\.config\.globals\.metafn,\{value:function\(meta,base\)\{meta\.url=base;meta\.resolve=function\(spec\)\{spec=String\(spec\);/);
+    assert.match(patched, /let sources=e\.text\.registeredImportMaps\(doc\);/);
+    assert.match(patched, /\(0,n\.bb\)\(state,spec,base\)/);
+    assert.equal(patched, patchScramjetRuntime(patched));
+});

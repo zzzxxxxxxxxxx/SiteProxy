@@ -223,7 +223,7 @@ token_prefix="/your-password/"
 | `npm run wrangler-login` | 引导 Wrangler 登录 Cloudflare |
 | `npm run deploy-cf-worker` | 使用 `wrangler.jsonc` 部署 Worker |
 
-`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用一处 TrustedScriptURL 兼容补丁，锚点缺失会直接让构建失败。
+`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用两处兼容补丁：动态 import 的 TrustedScriptURL 取值，以及让 `import.meta.resolve` 查询页面 import map（GitHub 等站点依赖它把旧 hash 资源映射到新文件）。任一锚点缺失都会直接让构建失败。
 
 ## 已知限制与注意事项
 
