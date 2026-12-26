@@ -7,7 +7,12 @@
     const prefix = window.__SITEPROXY_PREFIX__;
     const status = document.getElementById("status");
     const frameElement = document.getElementById("frame");
+    const DEFAULT_TITLE = "SiteProxy";
+    const SCRAMJET_CLIENT = Symbol.for("scramjet client global");
     let frame = null;
+    let targetObserver = null;
+    let lastTitle = null;
+    let lastIcon = null;
 
     function showError(error) {
         const message = error && error.message ? error.message : String(error);
@@ -42,6 +47,90 @@
     function proxyPathForTarget(input) {
         const target = input instanceof URL ? input : new URL(input);
         return prefix + target.protocol.replace(/:$/, "") + "/" + target.host + target.pathname + target.search + target.hash;
+    }
+
+    function targetDocument() {
+        try {
+            return frameElement.contentDocument;
+        } catch {
+            return null;
+        }
+    }
+
+    function findTargetIcon(doc) {
+        const links = doc.querySelectorAll('link[rel~="icon"]');
+        let icon = null;
+        for (const link of links) {
+            const href = link.getAttribute("href");
+            if (href) {
+                icon = href;
+            }
+        }
+        return icon;
+    }
+
+    function syncTargetMetadata() {
+        const doc = targetDocument();
+        if (!doc) {
+            return;
+        }
+        const title = doc.title && doc.title.trim() ? doc.title : DEFAULT_TITLE;
+        if (title !== lastTitle) {
+            lastTitle = title;
+            document.title = title;
+        }
+        const icon = findTargetIcon(doc);
+        if (icon === lastIcon) {
+            return;
+        }
+        lastIcon = icon;
+        let favicon = document.getElementById("siteproxy-favicon");
+        if (!icon) {
+            if (favicon) {
+                favicon.remove();
+            }
+            return;
+        }
+        let href = icon;
+        try {
+            const client = frameElement.contentWindow[SCRAMJET_CLIENT];
+            if (!client || typeof client.rewriteUrl !== "function") {
+                return;
+            }
+            href = client.rewriteUrl(icon, { destination: "image" });
+        } catch {
+            return;
+        }
+        if (!favicon) {
+            favicon = document.createElement("link");
+            favicon.id = "siteproxy-favicon";
+            favicon.rel = "icon";
+            document.head.appendChild(favicon);
+        }
+        if (favicon.getAttribute("href") !== href) {
+            favicon.setAttribute("href", href);
+        }
+    }
+
+    function observeTarget() {
+        const doc = targetDocument();
+        if (!doc) {
+            return;
+        }
+        if (targetObserver) {
+            targetObserver.disconnect();
+        }
+        lastTitle = null;
+        lastIcon = null;
+        targetObserver = new MutationObserver(syncTargetMetadata);
+        targetObserver.observe(doc.documentElement || doc, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["href", "rel"]
+        });
+        syncTargetMetadata();
     }
 
     async function start() {
@@ -108,6 +197,7 @@
         }
 
         frame = controller.createFrame(frameElement, { plugins });
+        frameElement.addEventListener("load", observeTarget);
         frame.go(initialTarget.href);
     }
     start().catch(showError);

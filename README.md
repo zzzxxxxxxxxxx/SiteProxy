@@ -47,6 +47,7 @@ Hono Worker（Cloudflare Workers / workerd）
 - **响应头与隔离**：外壳页面保持 `Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp`，让依赖 SharedArrayBuffer/WASM 线程的目标页面继续工作；Worker 在目标响应离开传输端点前移除 CSP、X-Frame-Options、HSTS、权限策略、`WWW-Authenticate`、`Report-To`、`Alt-Svc` 等会作用在代理源上的头部。SiteProxy 自有页面添加 `frame-ancestors 'self'`、`nosniff`、`Referrer-Policy: same-origin` 等保护头。
 - **内置首页**：token 根路径提供自动跟随明暗主题的导航页，可在浏览器中按 token 路径添加、删除和排序网站与分类，配置保存在本地 `localStorage`。
 - **浏览器地址栏导航**：外壳只显示目标页面的 iframe，不再提供重复的站内地址输入栏；页面内跳转仍会把当前目标地址同步到浏览器地址栏，导航和刷新直接使用浏览器自身控件。
+- **标签页标题与图标**：外壳会监听目标 iframe 的标题和 favicon 变化，把目标页面标题与改写后的图标地址同步到浏览器标签页；目标页切换或更新标题时标签页随动，目标没有图标时移除顶部图标。
 - **请求诊断**：Hono 处理并正常返回的响应（包括 token 校验和传输端点）带有 `X-SiteProxy-Request-Id`；nginx 伪装页和直接升级的 WebSocket 请求不带此头。
 - **单文件构建**：Scramjet 的 JavaScript、WASM、控制器和页面脚本在构建时嵌入 `worker.js`，部署时只需要一个 Worker 文件和可选的 `workerd.capnp`。
 

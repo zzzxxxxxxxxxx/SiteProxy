@@ -92,6 +92,9 @@ test("embedded Scramjet runtime assets are served from the token scope", async (
     assert.equal(bootstrapSource.includes('getElementById("nav")'), false);
     assert.equal(bootstrapSource.includes("UrlWatcherPlugin"), true);
     assert.match(bootstrapSource, /frame\.go\(initialTarget\.href\)/);
+    assert.match(bootstrapSource, /Symbol\.for\("scramjet client global"\)/);
+    assert.match(bootstrapSource, /new MutationObserver\(syncTargetMetadata\)/);
+    assert.match(bootstrapSource, /frameElement\.addEventListener\("load", observeTarget\)/);
 
     const wasm = await appFetch("/secret/scramjet/scramjet.wasm");
     const bytes = new Uint8Array(await wasm.arrayBuffer());
