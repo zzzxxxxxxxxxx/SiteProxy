@@ -81,7 +81,9 @@ test("embedded Scramjet runtime assets are served from the token scope", async (
     assert.match(scramjetSource, /value:function\(t,a\)\{a=\(0,i\.Qf\)\(a\);let l=/);
 
     const transport = await appFetch("/secret/scramjet/transport.js");
-    assert.match(await transport.text(), /window\.SiteproxyTransport = SiteproxyTransport/);
+    const transportSource = await transport.text();
+    assert.match(transportSource, /globalObject\.SiteproxyTransport = SiteproxyTransport/);
+    assert.match(transportSource, /const isWorker = typeof window === "undefined"/);
 
     const bootstrap = await appFetch("/secret/scramjet/bootstrap.js");
     const bootstrapSource = await bootstrap.text();

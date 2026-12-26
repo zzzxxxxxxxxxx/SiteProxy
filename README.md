@@ -223,7 +223,7 @@ token_prefix="/your-password/"
 | `npm run wrangler-login` | 引导 Wrangler 登录 Cloudflare |
 | `npm run deploy-cf-worker` | 使用 `wrangler.jsonc` 部署 Worker |
 
-`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用三处兼容补丁：动态 import 的 TrustedScriptURL 取值、让 `import.meta.resolve` 查询页面 import map（GitHub 等站点依赖它把旧 hash 资源映射到新文件），以及处理 `about:srcdoc` 的嵌套 iframe 时用文档基础 URL 代替不可用的 `null` origin（Duck.ai 的验证码 iframe 依赖这项修复）。任一锚点缺失都会直接让构建失败。
+`scripts/build.mjs` 通过 esbuild 的文本/资源插件把首页、Scramjet 运行时、控制器、工具、WASM 和传输脚本嵌入 Worker。Scramjet 相关依赖在 `package.json` 中固定为精确版本，避免 alpha 升级意外改变运行时；`scripts/scramjet-patch.mjs` 在构建时对 `scramjet.js` 应用十处兼容补丁：动态 import 的 TrustedScriptURL 取值、让 `import.meta.resolve` 查询页面 import map（GitHub 等站点依赖它把旧 hash 资源映射到新文件）、处理 `about:srcdoc` 的嵌套 iframe 时用文档基础 URL 代替不可用的 `null` origin（Duck.ai 的验证码 iframe 依赖这项修复）、只把 301/302/303/307/308 当作重定向，避免 304 Not Modified 因缺少 Location 而构造 URL 失败、让传统 `<frame>` 目标也带上 COEP/COOP、按文档改写其 HTML 并以 UTF-8 输出（Shift_JIS frameset 等旧页面依赖这项修复），以及让 Blob URL 的模块 Worker 保留 `$module=module` 标记，避免被当成经典 Worker 而报 `importScripts` 错误（vscode.dev 的扩展宿主依赖这项修复），改写旧式 `background` 属性，避免 `<body background=...>` 等背景图请求落到代理路径；以及保留空的脚本 `src` 属性，避免把 HTML 文档自身当作脚本请求。构建还会对 `controller.api.js` 打补丁，让 Worker 在 Scramjet 接管 fetch/WebSocket 之前加载 SiteProxy 传输并带上当前 Cookie 快照，使 Telegram Web 等站点在专用 Worker 中发起的 WebSocket 能正常连接。任一锚点缺失都会直接让构建失败。
 
 ## 已知限制与注意事项
 
@@ -234,6 +234,7 @@ token_prefix="/your-password/"
 - **范围限制**：只允许 HTTP(S) 目标；地址中的用户名/密码会被拒绝。应用层拒绝本地/私网字面量，`workerd.capnp` 的出站网络只允许公网；Cloudflare 部署依赖平台出站网络策略。
 - **浏览器端内容**：目标页面在浏览器 iframe 中由 Scramjet 改写，Worker 不再注入或修改 HTML/JS/CSS。遇到 Service Worker 无法接管、浏览器禁用存储或目标站点使用特殊浏览器特性时，兼容性取决于 Scramjet 和浏览器。
 - **WebSocket 握手限制**：上游连接使用 Worker 的 fetch WebSocket 能力；目标服务器拒绝握手、私有网络目标或超出平台的连接会被拒绝。客户端自定义握手头按 Scramjet 提供的内容转发。
+- **Worker 内的 Cookie**：专用 Worker 获得创建时的 Cookie 快照，Worker 内 Set-Cookie 不会回写页面；普通页面请求仍由 Scramjet CookieJar 管理。
 - **传输端点**：`__siteproxy/transport` 与 `__siteproxy/ws` 位于 token 作用域内，token 泄露时与代理页面具有相同的使用权限；不要绕过页面直接暴露这两个端点。
 - **响应编码**：gzip/br 响应由运行时解码；deflate 在 Worker 中解码（兼容未加 zlib 头的原始 deflate），zstd 等运行时无法解码的编码返回 502。WebSocket 上游握手超时 30 秒。
 - **首页与日志**：首页导航配置保存在浏览器 `localStorage`，不会同步到服务器；Worker 只记录请求级诊断错误。

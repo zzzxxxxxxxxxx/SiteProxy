@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { build } from "esbuild";
-import { patchScramjetRuntime } from "./scramjet-patch.mjs";
+import { patchScramjetController, patchScramjetRuntime } from "./scramjet-patch.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -60,6 +60,8 @@ const scramjetAssetPlugin = {
             let contents = fs.readFileSync(filePath, "utf8");
             if (args.path === "scramjet.js") {
                 contents = patchScramjetRuntime(contents);
+            } else if (args.path === "controller.api.js") {
+                contents = patchScramjetController(contents);
             }
             return { contents, loader: "text" };
         });

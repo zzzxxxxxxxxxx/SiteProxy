@@ -47,6 +47,87 @@ function loadTransport(navigator) {
     };
 }
 
+function loadWorkerTransport() {
+    const captured = [];
+    const sockets = [];
+    const fetch = async (url, init) => {
+        captured.push({ url, init });
+        const metadata = new TextEncoder().encode(JSON.stringify({
+            status: 200,
+            statusText: "OK",
+            headers: []
+        }));
+        const prefix = new Uint8Array(4 + metadata.length);
+        new DataView(prefix.buffer).setUint32(0, metadata.length, false);
+        prefix.set(metadata, 4);
+        return new Response(prefix, { status: 200 });
+    };
+    class FakeWebSocket {
+        static OPEN = 1;
+
+        constructor(url) {
+            this.url = url;
+            this.readyState = 0;
+            this.listeners = new Map();
+            this.sent = [];
+            sockets.push(this);
+        }
+
+        addEventListener(name, listener) {
+            const list = this.listeners.get(name) || [];
+            list.push(listener);
+            this.listeners.set(name, list);
+        }
+
+        send(data) {
+            this.sent.push(data);
+        }
+
+        close() {}
+
+        listen(name, event) {
+            for (const listener of this.listeners.get(name) || []) {
+                listener(event);
+            }
+        }
+    }
+    const navigator = { languages: ["en-US"], language: "en-US" };
+    const self = {
+        navigator,
+        fetch,
+        WebSocket: FakeWebSocket
+    };
+    const context = {
+        self,
+        navigator,
+        fetch: async () => {
+            throw new Error("worker transport used the hooked fetch");
+        },
+        WebSocket: class {
+            constructor() {
+                throw new Error("worker transport used the hooked WebSocket");
+            }
+        },
+        Response,
+        ReadableStream,
+        TextEncoder,
+        TextDecoder,
+        DataView,
+        URL,
+        queueMicrotask
+    };
+    vm.runInNewContext(source, context, { filename: "transport.js" });
+    return {
+        Transport: self.SiteproxyTransport,
+        sockets,
+        requestMetadata() {
+            const body = new Uint8Array(captured[0].init.body);
+            const length = new DataView(body.buffer).getUint32(0, false);
+            return JSON.parse(new TextDecoder().decode(body.subarray(4, 4 + length)));
+        }
+    };
+}
+
 test("client transport fills Accept-Language from browser languages", async () => {
     const { Transport, requestMetadata } = loadTransport({
         languages: ["zh-CN", "zh"],
@@ -90,4 +171,29 @@ test("client transport builds quality values and falls back to navigator.languag
     assert.deepEqual(single.requestMetadata().headers, [
         ["accept-language", "ja-JP"]
     ]);
+});
+
+test("client transport uses worker-native fetch and WebSocket captured before Scramjet hooks them", async () => {
+    const { Transport, sockets, requestMetadata } = loadWorkerTransport();
+    const transport = new Transport({ transportUrl: "/transport", wsUrl: "ws://proxy/ws" });
+    const response = await transport.request(new URL("https://example.com/"), "GET", null, [], undefined);
+    assert.equal(response.status, 200);
+    assert.deepEqual(requestMetadata().headers, [["accept-language", "en-US"]]);
+
+    let opened = null;
+    const [send] = transport.connect(new URL("https://example.com/"), [], [], (protocol) => {
+        opened = protocol;
+    }, () => {}, () => {}, (error) => {
+        throw error;
+    });
+    const socket = sockets[0];
+    assert.equal(socket.url, "ws://proxy/ws");
+    socket.readyState = 1;
+    socket.listen("open", {});
+    const handshake = JSON.parse(socket.sent[0]);
+    assert.equal(handshake.url, "https://example.com/");
+    socket.listen("message", { data: JSON.stringify({ type: "open", protocol: "chat", extensions: "" }) });
+    assert.equal(opened, "chat");
+    send("hello");
+    assert.equal(socket.sent.at(-1), "hello");
 });

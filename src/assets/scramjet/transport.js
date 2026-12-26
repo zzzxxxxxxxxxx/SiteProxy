@@ -9,6 +9,13 @@
 (function () {
     "use strict";
 
+    const isWorker = typeof window === "undefined";
+    const globalObject = isWorker ? self : window;
+    // Worker scripts run the transport before Scramjet hooks the worker's
+    // fetch and WebSocket, so keep native references there. In a window the
+    // shell does not load Scramjet's client hooks, so the globals stay native.
+    const workerFetch = isWorker ? globalObject.fetch.bind(globalObject) : null;
+    const workerWebSocket = isWorker ? globalObject.WebSocket : null;
     const TRANSPORT_HEADER = "x-siteproxy-transport";
     const MAX_METADATA_BYTES = 4 * 1024 * 1024;
     const textEncoder = new TextEncoder();
@@ -171,7 +178,7 @@
                 envelope.set(bodyBytes, 4 + metadataBytes.length);
             }
 
-            const response = await fetch(this.transportUrl, {
+            const response = await (workerFetch || fetch)(this.transportUrl, {
                 method: "POST",
                 headers: {
                     "content-type": "application/octet-stream",
@@ -221,8 +228,9 @@
 
         connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
             let socket;
+            const WebSocketClass = workerWebSocket || WebSocket;
             try {
-                socket = new WebSocket(this.wsUrl);
+                socket = new WebSocketClass(this.wsUrl);
             } catch (error) {
                 queueMicrotask(function () {
                     onerror(error);
@@ -239,7 +247,7 @@
                 onerror(error instanceof Error ? error : new Error(String(error)));
             };
             const sendWhenOpen = function (data) {
-                if (socket.readyState === WebSocket.OPEN) {
+                if (socket.readyState === WebSocketClass.OPEN) {
                     socket.send(data);
                 } else {
                     pending.push(data);
@@ -331,5 +339,5 @@
         }
     }
 
-    window.SiteproxyTransport = SiteproxyTransport;
+    globalObject.SiteproxyTransport = SiteproxyTransport;
 })();
