@@ -5,13 +5,13 @@
 ## 项目介绍
 
 SiteProxy 是一个面向 Cloudflare Workers 和 workerd 的在线网页代理。访问者通过
-`{proxy_url}{token_prefix}{protocol}/{host}/{path}` 访问目标网站，服务端负责：
+`{proxy_url}{token_prefix}{protocol}/{host}/{path}` 打开代理外壳，目标页面的
+HTML/CSS/JS 改写由浏览器端 Scramjet Service Worker 完成，Worker 负责：
 
 - 解析和校验目标 URL；
-- 清洗请求头与 Cookie；
-- 获取上游响应；
-- 改写 HTML、CSS、JavaScript、重定向、HLS/DASH 和动态网络请求；
-- 通过 token 作用域内的客户端脚本和 Service Worker 保持后续请求留在代理域名下。
+- 返回外壳页面、Service Worker 和嵌入的 Scramjet 运行时资源；
+- 通过 HTTP 传输信封和 WebSocket 桥接请求上游；
+- 清理请求头并阻止本地/私网目标。
 
 `token_prefix` 同时是访问路径和密码。项目只有这一层访问控制，没有账号体系。
 
@@ -25,31 +25,34 @@ SiteProxy 是一个面向 Cloudflare Workers 和 workerd 的在线网页代理�
 - esbuild
 - Cloudflare Workers / workerd
 - Node.js 内置测试运行器
+- Scramjet（固定版本 alpha，AGPL-3.0-only）
 
 ## 仓库结构
 
 - `src/index.mjs`：Hono 应用和 Worker 入口，中间件顺序在此定义。
 - `src/config.mjs`：运行时配置归一化，公开 origin 从请求推导。
-- `src/routes/`：首页、Service Worker 和公网伪装路由。
-- `src/proxy/normalize.mjs`：token、Referer、Cookie 和目标路径规范化。
-- `src/proxy/request.mjs`：上游请求、Cookie、请求体和代理头处理。
-- `src/proxy/response.mjs`：重定向、HTML/JS/CSS、manifest 和大响应头处理。
-- `src/proxy/websocket.mjs`：WebSocket 双向桥接。
-- `src/rewrite/`：HTML/CSS/JS 与 HLS/DASH URL 改写。
+- `src/routes/`：首页、nginx 伪装，以及 Scramjet 外壳、Service Worker 和运行时资源路由。
+- `src/routes/paths.mjs`：路由与安全头共用的 Scramjet 外壳路径判断。
+- `src/proxy/scramjet-transport.mjs`：HTTP 传输信封、目标校验和上游请求。
+- `src/proxy/scramjet-websocket.mjs`：Worker WebSocket 桥接。
+- `src/proxy/headers.mjs`：自有页面安全头、逐跳头过滤与目标响应头策略。
 - `src/security/target.mjs`：SSRF 和私网目标拦截。
-- `src/assets/client.js`：注入目标页面的浏览器端脚本源码。
-- `src/assets/service-worker.js`：Service Worker 源码。
+- `src/assets/homepage.html`：内置首页。
+- `src/assets/scramjet/`：代理外壳、Scramjet 引导和浏览器端传输脚本。
+- `src/embedded/`：构建期资源嵌入入口。
 - `test/`：Node.js 单元测试和集成测试。
-- `scripts/build.mjs`：生成单文件 `worker.js`。
+- `scripts/build.mjs`：生成单文件 `worker.js`，嵌入 Scramjet JS/WASM 资源。
+- `scripts/scramjet-patch.mjs`：在构建时对 Scramjet 应用兼容补丁。
 - `scripts/workerd-smoke.mjs`：workerd 启动冒烟测试。
 
 ## 开发约束
 
 - 使用 4 空格缩进、分号和 ES module 语法。
 - 优先修改 `src/` 源代码，不要直接编辑生成的 `worker.js`。
-- 保持模块职责清晰，避免把路由、目标解析和响应改写混在同一个函数。
+- 保持模块职责清晰，避免把路由、目标校验和传输逻辑混在同一个函数。
 - 添加功能或修复时，同时增加最小回归测试。
 - 修改用户可见行为时同步更新 `README.md`。
+- 不要复制 AGPL 代码到其他许可证项目；本仓库整体按 AGPL-3.0-only 发布，第三方归属见 `NOTICE`。
 - 保持现有工作区中与任务无关的修改，不要用 reset、checkout 或清理命令覆盖用户工作。
 - 未得到明确要求时，不要提交、推送、打标签或创建 Release。
 

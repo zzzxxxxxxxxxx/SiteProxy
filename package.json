@@ -1,11 +1,11 @@
 {
   "name": "siteproxy",
   "version": "3.2.0",
-  "description": "Readable SiteProxy web proxy for Cloudflare Workers and workerd",
+  "description": "Scramjet-based SiteProxy web proxy for Cloudflare Workers and workerd",
   "private": true,
   "type": "module",
   "packageManager": "npm@9.2.0",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/zzzxxxxxxxxxx/siteproxy.git"
@@ -26,6 +26,9 @@
     "hono": "4.13.19"
   },
   "devDependencies": {
+    "@mercuryworkshop/scramjet": "3.0.0-alpha.1",
+    "@mercuryworkshop/scramjet-controller": "0.2.0-alpha.1",
+    "@mercuryworkshop/scramjet-utils": "0.2.0-alpha.1",
     "esbuild": "0.28.2",
     "workerd": "1.20261201.1",
     "wrangler": "4.171.0"

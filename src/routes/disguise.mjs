@@ -4,7 +4,7 @@
  * The token root remains functional, while scanners only see generic nginx
  * welcome and not-found pages outside that scope.
  */
-import { getConfig } from "../config.mjs";
+import { getConfig, normalizeTokenPrefix } from "../config.mjs";
 
 const NGINX_WELCOME_PAGE = `<!DOCTYPE html>
 <html>
@@ -41,9 +41,8 @@ const NGINX_NOT_FOUND_PAGE = `<!DOCTYPE html>
 </html>`;
 
 function nginxResponse(context, body, status = 200) {
-    const response = context.html(body, status);
-    response.headers.delete("X-SiteProxy-Request-Id");
-    return response;
+    context.set("includeRequestId", false);
+    return context.html(body, status);
 }
 
 export const serveNginxDisguise = async (context, next) => {
@@ -52,9 +51,7 @@ export const serveNginxDisguise = async (context, next) => {
         return next();
     }
 
-    const tokenPrefix = config.token_prefix.endsWith("/")
-        ? config.token_prefix
-        : config.token_prefix + "/";
+    const tokenPrefix = normalizeTokenPrefix(config.token_prefix);
     const pathname = context.req.path;
     if (
         pathname === tokenPrefix ||

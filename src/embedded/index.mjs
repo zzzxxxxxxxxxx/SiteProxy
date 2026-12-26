@@ -5,7 +5,5 @@
  * reviewable as ordinary source files while the build embeds their contents.
  */
 import homePageHtml from "../assets/homepage.html";
-import clientScriptSource from "../assets/client.js";
-import serviceWorkerSource from "../assets/service-worker.js";
 
-export { homePageHtml, clientScriptSource, serviceWorkerSource };
+export { homePageHtml };

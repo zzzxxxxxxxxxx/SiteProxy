@@ -4,18 +4,28 @@
 
 const DEFAULT_TOKEN_PREFIX = "/default/";
 
+export function normalizeTokenPrefix(tokenPrefix) {
+    if (tokenPrefix === undefined || tokenPrefix === null || tokenPrefix === "") {
+        return DEFAULT_TOKEN_PREFIX;
+    }
+    const value = String(tokenPrefix);
+    return value.endsWith("/") ? value : value + "/";
+}
+
 /**
  * Reject empty/root tokens and replace them with a deterministic default. The
  * application still returns 503 unless a real token was configured.
  */
 export function normalizeConfig(config = {}) {
+    const rawToken = config.token_prefix;
+    const rawTokenString = rawToken === undefined || rawToken === null ? "" : String(rawToken);
     const tokenMissing =
-        config.token_prefix === undefined ||
-        config.token_prefix === null ||
-        config.token_prefix === "" ||
-        config.token_prefix === "/" ||
-        config.token_prefix === "//";
-    const tokenPrefix = tokenMissing ? DEFAULT_TOKEN_PREFIX : String(config.token_prefix);
+        rawToken === undefined ||
+        rawToken === null ||
+        rawToken === "" ||
+        !rawTokenString.startsWith("/") ||
+        /^\/+$/.test(rawTokenString);
+    const tokenPrefix = tokenMissing ? DEFAULT_TOKEN_PREFIX : normalizeTokenPrefix(rawToken);
     return {
         ...config,
         token_prefix: tokenPrefix,

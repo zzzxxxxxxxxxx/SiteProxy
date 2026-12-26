@@ -3,15 +3,12 @@
  */
 
 import { Hono } from "hono";
-import { applyWorkerEnv, getConfig } from "./config.mjs";
-import { clientScriptSource } from "./embedded/index.mjs";
+import { applyWorkerEnv, getConfig, normalizeTokenPrefix } from "./config.mjs";
 import { serveHomePage } from "./routes/home.mjs";
-import { serveServiceWorker } from "./routes/service-worker.mjs";
 import { serveNginxDisguise } from "./routes/disguise.mjs";
-import { normalizeProxyRequest } from "./proxy/normalize.mjs";
-import { proxyRequestMiddleware } from "./proxy/request.mjs";
-import { applyOwnPageHeaders, isSiteProxyOwnPath, sanitizeResponseHeaders } from "./proxy/headers.mjs";
-import { handleWorkerWebSocket } from "./proxy/websocket.mjs";
+import { applyOwnPageHeaders, isSiteProxyOwnPath } from "./proxy/headers.mjs";
+import { serveScramjetRequests } from "./routes/scramjet.mjs";
+import { handleScramjetWebSocket, isScramjetWebSocketPath } from "./proxy/scramjet-websocket.mjs";
 
 const honoApp = new Hono();
 
@@ -22,9 +19,11 @@ honoApp.use("*", async (context, next) => {
             ? crypto.randomUUID()
             : Date.now().toString(36) + Math.random().toString(36).slice(2);
     context.set("requestId", requestId);
-    context.req.requestId = requestId;
-    context.header("X-SiteProxy-Request-Id", requestId);
+    context.set("includeRequestId", true);
     await next();
+    if (context.res && context.get("includeRequestId") !== false) {
+        context.res.headers.set("X-SiteProxy-Request-Id", requestId);
+    }
 });
 
 // 2. Reject requests when token_prefix is not configured.
@@ -35,46 +34,22 @@ honoApp.use("*", async (context, next) => {
     await next();
 });
 
-// 3. Browser client script is served before proxy URL normalization.
-honoApp.use("*", async (context, next) => {
-    const config = getConfig();
-    const tokenPrefix = config.token_prefix.endsWith("/")
-        ? config.token_prefix
-        : config.token_prefix + "/";
-    const clientScriptPath = tokenPrefix + "siteproxy-response-injected.js";
-    if (
-        config.default_password &&
-        context.req.path === "/siteproxy-response-injected.js"
-    ) {
-        return context.text("Not Found", 404);
-    }
-    if (context.req.path === clientScriptPath) {
-        return context.text(clientScriptSource, 200, {
-            "Content-Type": "application/javascript",
-            "Cache-Control": "no-cache, no-store, must-revalidate"
-        });
-    }
-    await next();
-});
-
-// 4. Non-default tokens expose only generic nginx pages outside the token scope.
+// 3. Non-default tokens expose only generic nginx pages outside the token scope.
 honoApp.use("*", serveNginxDisguise);
 
-// 5. Strip target policies and transport hints that would otherwise act on the
-//    proxy origin. SiteProxy's own pages receive a small restrictive policy.
+// 4. SiteProxy's own pages receive a small restrictive policy.
 honoApp.use("*", async (context, next) => {
     await next();
-    sanitizeResponseHeaders(context.res.headers);
     if (isSiteProxyOwnPath(context.req.path, getConfig())) {
         applyOwnPageHeaders(context.res.headers);
     }
 });
 
-// 6. Proxy pipeline.
+// 5. Scramjet shell, token-scoped Service Worker and runtime assets.
+honoApp.use("*", serveScramjetRequests);
+
+// 6. Token root homepage.
 honoApp.use("*", serveHomePage);
-honoApp.use("*", serveServiceWorker);
-honoApp.use("*", normalizeProxyRequest);
-honoApp.use("*", proxyRequestMiddleware);
 
 honoApp.onError((error, context) => {
     console.error(
@@ -88,17 +63,19 @@ const workerEntry = {
     async fetch(request, env, executionCtx) {
         applyWorkerEnv(env, request.url);
         if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
-            if (!env?.token_prefix) {
+            const config = getConfig();
+            if (config.token_configured === false) {
                 return new Response("Configuration error: token_prefix is not configured", { status: 503 });
             }
-            return handleWorkerWebSocket(request, {
-                proxyUrl: getConfig().proxy_url,
-                tokenPrefix: env.token_prefix
-            });
+            const tokenPrefix = normalizeTokenPrefix(config.token_prefix);
+            const pathname = new URL(request.url).pathname;
+            if (isScramjetWebSocketPath(pathname, tokenPrefix)) {
+                return handleScramjetWebSocket(request, { proxyUrl: config.proxy_url });
+            }
+            return new Response("Not Found", { status: 404 });
         }
         return honoApp.fetch(request, env, executionCtx);
     }
 };
 
-export { honoApp };
 export default workerEntry;

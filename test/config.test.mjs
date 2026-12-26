@@ -16,6 +16,18 @@ test("normalizeConfig keeps explicit tokens configured", () => {
     assert.equal(config.token_prefix, "/secret/");
     assert.equal(config.token_configured, true);
     assert.equal(config.default_password, false);
+
+    const withoutTrailingSlash = normalizeConfig({ token_prefix: "/secret" });
+    assert.equal(withoutTrailingSlash.token_prefix, "/secret/");
+    assert.equal(withoutTrailingSlash.token_configured, true);
+});
+
+test("normalizeConfig rejects tokens without a leading slash", () => {
+    for (const token_prefix of ["secret", "secret/", "///"]) {
+        const config = normalizeConfig({ token_prefix });
+        assert.equal(config.token_prefix, DEFAULT_TOKEN_PREFIX, token_prefix);
+        assert.equal(config.token_configured, false, token_prefix);
+    }
 });
 
 test("applyWorkerEnv always derives the proxy origin from the request", () => {

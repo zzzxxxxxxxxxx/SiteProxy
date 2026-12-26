@@ -52,9 +52,19 @@ try {
     assert.match(home.headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.match(await home.text(), /<title>SiteProxy<\/title>/);
 
-    const client = await fetch(baseUrl + "/default/siteproxy-response-injected.js");
-    assert.equal(client.status, 200);
-    assert.match(await client.text(), /window\.WebSocket/);
+    const shell = await fetch(baseUrl + "/default/https/example.com/");
+    assert.equal(shell.status, 200);
+    assert.equal(shell.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(shell.headers.get("cross-origin-embedder-policy"), "require-corp");
+    assert.match(await shell.text(), /window\.__SITEPROXY_PREFIX__ = "\/default\/"/);
+
+    const sw = await fetch(baseUrl + "/default/sw.js");
+    assert.equal(sw.status, 200);
+    assert.match(await sw.text(), /shouldRoute\(event\)/);
+
+    const scramjet = await fetch(baseUrl + "/default/scramjet/scramjet.js");
+    assert.equal(scramjet.status, 200);
+    assert.match(await scramjet.text(), /a=\(0,i\.Qf\)\(a\)/);
 
     const blocked = await fetch(baseUrl + "/default/https/127.0.0.1/");
     assert.equal(blocked.status, 403);

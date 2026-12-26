@@ -79,19 +79,16 @@ test("Connection tokens remove hop-by-hop headers without dropping protected fie
 test("own paths receive proxy security headers", () => {
     const config = { token_prefix: "/secret/" };
     assert.equal(isSiteProxyOwnPath("/secret/", config), true);
-    assert.equal(isSiteProxyOwnPath("/secret/siteproxy_service_worker.js", config), true);
-    assert.equal(
-        isSiteProxyOwnPath("/secret/siteproxy-response-injected.js", config),
-        true
-    );
-    assert.equal(
-        isSiteProxyOwnPath("/siteproxy-response-injected.js", config),
-        false
-    );
-    assert.equal(isSiteProxyOwnPath("/secret/https/example.com/", config), false);
+    assert.equal(isSiteProxyOwnPath("/secret/https/example.com/", config), true);
+    assert.equal(isSiteProxyOwnPath("/secret/sw.js", config), true);
+    assert.equal(isSiteProxyOwnPath("/secret/scramjet/scramjet.js", config), true);
+    assert.equal(isSiteProxyOwnPath("/secret/__siteproxy/transport", config), false);
+    assert.equal(isSiteProxyOwnPath("/secret/other.js", config), false);
+    assert.equal(isSiteProxyOwnPath("/other", config), false);
     const headers = new Headers();
     applyOwnPageHeaders(headers);
     assert.match(headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.equal(headers.get("x-content-type-options"), "nosniff");
+    assert.equal(headers.get("referrer-policy"), "same-origin");
     assert.equal(headers.get("cache-control"), "no-store");
 });

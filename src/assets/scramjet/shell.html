@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SiteProxy</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bar-bg: #f5f5f5;
+            --bar-fg: #1f2328;
+            --bar-border: #d0d7de;
+            --input-bg: #ffffff;
+            --button-bg: #ffffff;
+            --button-hover: #f0f0f0;
+            --accent: #2563eb;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bar-bg: #161b22;
+                --bar-fg: #e6edf3;
+                --bar-border: #30363d;
+                --input-bg: #0d1117;
+                --button-bg: #21262d;
+                --button-hover: #30363d;
+                --accent: #58a6ff;
+            }
+        }
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: var(--bar-bg);
+            color: var(--bar-fg);
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+        }
+        .bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: none;
+            padding: 8px 10px;
+            background: var(--bar-bg);
+            border-bottom: 1px solid var(--bar-border);
+        }
+        .home {
+            flex: none;
+            padding: 6px 8px;
+            color: var(--bar-fg);
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .nav {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex: 1;
+            min-width: 0;
+        }
+        button, input {
+            font: inherit;
+        }
+        button {
+            flex: none;
+            padding: 6px 10px;
+            color: var(--bar-fg);
+            background: var(--button-bg);
+            border: 1px solid var(--bar-border);
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: var(--button-hover);
+        }
+        #address {
+            flex: 1;
+            min-width: 0;
+            padding: 6px 10px;
+            color: var(--bar-fg);
+            background: var(--input-bg);
+            border: 1px solid var(--bar-border);
+            border-radius: 6px;
+            outline: none;
+        }
+        #address:focus {
+            border-color: var(--accent);
+        }
+        #frame {
+            display: block;
+            flex: 1;
+            width: 100%;
+            min-height: 0;
+            border: 0;
+            background: #ffffff;
+        }
+        #status {
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            max-width: calc(100% - 48px);
+            padding: 10px 14px;
+            color: #ffffff;
+            background: rgba(15, 23, 42, 0.92);
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 10;
+        }
+        #status[hidden] {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <header class="bar">
+        <a class="home" id="home" href="#">SiteProxy</a>
+        <form class="nav" id="nav">
+            <button type="button" id="reload" title="刷新" aria-label="刷新">⟳</button>
+            <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/">
+            <button type="submit">Go</button>
+        </form>
+    </header>
+    <iframe id="frame" title="SiteProxy" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-read; clipboard-write"></iframe>
+    <div id="status" hidden>正在初始化 SiteProxy…</div>
+    <script>
+        window.__SITEPROXY_PREFIX__ = __SITEPROXY_PREFIX_JSON__;
+    </script>
+    <script>
+        (function () {
+            "use strict";
+            var prefix = window.__SITEPROXY_PREFIX__;
+            var status = document.getElementById("status");
+            var home = document.getElementById("home");
+            if (home) {
+                home.href = prefix;
+            }
+            if (status) {
+                status.hidden = false;
+                status.textContent = "正在初始化 SiteProxy…";
+            }
+            function loadScript(src) {
+                return new Promise(function (resolve, reject) {
+                    var script = document.createElement("script");
+                    script.src = src;
+                    script.onload = function () {
+                        resolve();
+                    };
+                    script.onerror = function () {
+                        reject(new Error("无法加载 " + src));
+                    };
+                    document.head.appendChild(script);
+                });
+            }
+            function waitForController(scriptUrl, timeoutMs) {
+                return new Promise(function (resolve, reject) {
+                    var expected;
+                    try {
+                        expected = new URL(scriptUrl, location.href).pathname;
+                    } catch (error) {
+                        reject(error);
+                        return;
+                    }
+                    function isOurs() {
+                        return Boolean(
+                            navigator.serviceWorker.controller &&
+                            new URL(navigator.serviceWorker.controller.scriptURL).pathname === expected
+                        );
+                    }
+                    if (isOurs()) {
+                        resolve();
+                        return;
+                    }
+                    function cleanup() {
+                        clearTimeout(timer);
+                        navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+                    }
+                    function onChange() {
+                        if (isOurs()) {
+                            cleanup();
+                            resolve();
+                        }
+                    }
+                    var timer = setTimeout(function () {
+                        cleanup();
+                        reject(new Error("Service Worker 未能接管页面，请刷新重试"));
+                    }, timeoutMs);
+                    navigator.serviceWorker.addEventListener("controllerchange", onChange);
+                });
+            }
+            function waitForReady(timeoutMs) {
+                return new Promise(function (resolve, reject) {
+                    var timer = setTimeout(function () {
+                        reject(new Error("Service Worker 注册超时，请刷新重试"));
+                    }, timeoutMs);
+                    navigator.serviceWorker.ready.then(function (registration) {
+                        clearTimeout(timer);
+                        resolve(registration);
+                    }, function (error) {
+                        clearTimeout(timer);
+                        reject(error);
+                    });
+                });
+            }
+            (async function () {
+                try {
+                    if (!("serviceWorker" in navigator)) {
+                        throw new Error("当前浏览器不支持 Service Worker");
+                    }
+                    var swUrl = prefix + "sw.js";
+                    await navigator.serviceWorker.register(swUrl, {
+                        type: "classic",
+                        updateViaCache: "none",
+                        scope: prefix
+                    });
+                    await waitForReady(8000);
+                    await waitForController(swUrl, 8000);
+                    var assets = [
+                        "scramjet.js",
+                        "controller.api.js",
+                        "scramjet-utils.js",
+                        "transport.js",
+                        "bootstrap.js"
+                    ];
+                    for (var index = 0; index < assets.length; index++) {
+                        await loadScript(prefix + "scramjet/" + assets[index]);
+                    }
+                } catch (error) {
+                    console.error("[SiteProxy]", error);
+                    if (status) {
+                        status.hidden = false;
+                        status.textContent = "SiteProxy 初始化失败: " + (error && error.message ? error.message : error);
+                    }
+                }
+            })();
+        })();
+    </script>
+</body>
+</html>
